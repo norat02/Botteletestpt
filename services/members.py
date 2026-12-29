@@ -74,16 +74,40 @@ async def _start_scan(context: ContextTypes.DEFAULT_TYPE, chat) -> None:
     context.application.create_task(scan_group(context.bot, bot_data, chat))
 
 
+async def _notify_owner_lost_admin(context: ContextTypes.DEFAULT_TYPE, chat, text: str) -> None:
+    owner_id = context.application.bot_data["settings"].owner_id
+    if owner_id is None:
+        return
+    try:
+        await context.bot.send_message(chat_id=owner_id, text=text)
+    except TelegramError:
+        logger.info("Không gửi được thông báo mất quyền quản trị nhóm %s cho chủ bot", chat.id)
+
+
 async def bot_membership_changed(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Quét khi bot vừa được thêm vào nhóm, hoặc vừa được cấp quyền quản trị."""
+    """Quét khi bot được thêm vào nhóm hoặc được cấp quyền quản trị; báo chủ bot khi bị gỡ quyền."""
     event = update.my_chat_member
     if not event or event.chat.type not in GROUP_TYPES:
         return
     old, new = event.old_chat_member.status, event.new_chat_member.status
+    title = event.chat.title or event.chat.id
     joined = old in {"left", "kicked"} and new in {"member", "administrator", "restricted"}
     promoted = old != "administrator" and new == "administrator"
     if joined or promoted:
         await _start_scan(context, event.chat)
+    if old != "administrator" or new == "administrator":
+        return
+    if new in {"left", "kicked"}:
+        text = (f"⚠️ Bot đã bị gỡ khỏi nhóm {title} ({event.chat.id}). "
+                "Nội quy và xác minh đã ngừng hoạt động. Hãy thêm lại bot và cấp quyền quản trị viên.")
+    elif new == "member" or new == "restricted":
+        text = (f"⚠️ Bot đã bị gỡ quyền quản trị viên trong nhóm {title} ({event.chat.id}). "
+                "Nội quy và xác minh có thể ngừng hoạt động: bot không gửi được tin \"chỉ hiện với bạn\", "
+                "không khóa chat và không kick được người quá hạn. Hãy cấp lại quyền quản trị viên "
+                "(Xóa tin nhắn, Hạn chế thành viên).")
+    else:
+        text = f"⚠️ Bot không còn là quản trị viên trong nhóm {title} ({event.chat.id}). Nội quy và xác minh có thể ngừng hoạt động."
+    await _notify_owner_lost_admin(context, event.chat, text)
 
 
 async def scan_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:

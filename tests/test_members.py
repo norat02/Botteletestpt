@@ -74,6 +74,26 @@ async def test_being_added_scans_admins_when_mtproto_is_not_configured():
 
 
 @pytest.mark.asyncio
+async def test_owner_is_warned_when_bot_loses_admin_rights_or_is_removed():
+    h = await make_harness()
+    try:
+        await membership(h, "administrator", "member")
+        assert "gỡ quyền quản trị viên" in dms(h)[-1]
+        assert "Nội quy và xác minh có thể ngừng hoạt động" in dms(h)[-1]
+        calls = len(dms(h))
+
+        await membership(h, "administrator", "left")
+        assert len(dms(h)) == calls + 1
+        assert "gỡ khỏi nhóm" in dms(h)[-1]
+        calls = len(dms(h))
+
+        await membership(h, "member", "left")
+        assert len(dms(h)) == calls                                      # không phải admin từ trước: không báo
+    finally:
+        await h.app.shutdown()
+
+
+@pytest.mark.asyncio
 async def test_full_list_via_mtproto_skips_bots_and_deleted_and_falls_back_on_error():
     h = await make_harness(telegram_api_id=1, telegram_api_hash="x")
     try:
