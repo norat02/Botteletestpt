@@ -1,0 +1,118 @@
+"""Ghi thành viên từng nhóm vào collection `users`: mỗi người một bản ghi, `group_ids` cộng dồn các nhóm."""
+from __future__ import annotations
+
+import asyncio
+import logging
+
+from telegram import Update
+from telegram.constants import ChatType
+from telegram.error import TelegramError
+from telegram.ext import ContextTypes
+
+logger = logging.getLogger(__name__)
+
+GROUP_TYPES = {ChatType.GROUP, ChatType.SUPERGROUP}
+SEEN_LIMIT = 100_000
+
+
+async def _mtproto(bot_data: dict):
+    """Client MTProto đăng nhập bằng bot token, tạo một lần rồi dùng lại."""
+    async with bot_data.setdefault("mtproto_lock", asyncio.Lock()):
+        if bot_data.get("mtproto") is None:
+            from telethon import TelegramClient
+            from telethon.sessions import StringSession
+
+            settings = bot_data["settings"]
+            client = TelegramClient(StringSession(), settings.telegram_api_id, settings.telegram_api_hash,
+                                    receive_updates=False)
+            await client.start(bot_token=settings.bot_token)
+            bot_data["mtproto"] = client
+    return bot_data["mtproto"]
+
+
+async def fetch_members(bot, bot_data: dict, chat_id: int) -> tuple[list, bool]:
+    """Trả về (thành viên, đủ danh sách?). Bot API chỉ cho đọc quản trị viên; đủ danh sách cần MTProto."""
+    settings = bot_data["settings"]
+    if settings.telegram_api_id and settings.telegram_api_hash:
+        try:
+            client = await _mtproto(bot_data)
+            # shortcut: Telegram trả tối đa khoảng 10.000 người mỗi nhóm; nhóm lớn hơn được bù dần khi họ nhắn tin.
+            return [user async for user in client.iter_participants(chat_id)
+                    if not user.bot and not user.deleted], True
+        except Exception:
+            logger.exception("Không đọc được danh sách thành viên nhóm %s qua MTProto", chat_id)
+    admins = await bot.get_chat_administrators(chat_id)
+    return [member.user for member in admins if not member.user.is_bot], False
+
+
+async def scan_group(bot, bot_data: dict, chat) -> None:
+    """Đọc thành viên của một nhóm, ghi những người chưa có rồi báo chủ bot."""
+    db, owner_id = bot_data["db"], bot_data["settings"].owner_id
+    title = chat.title or chat.id
+    try:
+        members, complete = await fetch_members(bot, bot_data, chat.id)
+        added = await db.add_members(chat.id, members)
+        text = f"Nhóm {title} ({chat.id}): ghi thêm {added} thành viên, tổng {await db.count_members(chat.id)}."
+        if not complete:
+            text += ("\nMới đọc được quản trị viên. Để đọc đủ danh sách: đặt TELEGRAM_API_ID, TELEGRAM_API_HASH "
+                     "và cấp quyền quản trị cho bot, rồi gõ /scan_members trong nhóm.")
+    except Exception:
+        logger.exception("Quét thành viên nhóm %s thất bại", chat.id)
+        text = f"Không quét được thành viên nhóm {title} ({chat.id}). Xem log để biết lý do."
+    if owner_id is None:
+        return
+    try:
+        await bot.send_message(chat_id=owner_id, text=text)
+    except TelegramError:
+        logger.info("Không gửi được kết quả quét thành viên cho chủ bot")
+
+
+async def _start_scan(context: ContextTypes.DEFAULT_TYPE, chat) -> None:
+    bot_data = context.application.bot_data
+    await bot_data["db"].save_group(chat, bot_data["settings"].owner_id)
+    # Chạy nền: quét nhóm lớn mất nhiều giây, không được giữ chân các update khác của nhóm.
+    context.application.create_task(scan_group(context.bot, bot_data, chat))
+
+
+async def bot_membership_changed(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Quét khi bot vừa được thêm vào nhóm, hoặc vừa được cấp quyền quản trị."""
+    event = update.my_chat_member
+    if not event or event.chat.type not in GROUP_TYPES:
+        return
+    old, new = event.old_chat_member.status, event.new_chat_member.status
+    joined = old in {"left", "kicked"} and new in {"member", "administrator", "restricted"}
+    promoted = old != "administrator" and new == "administrator"
+    if joined or promoted:
+        await _start_scan(context, event.chat)
+
+
+async def scan_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """/scan_members: quét lại, dùng cho nhóm bot đã ở sẵn. Chỉ chủ bot (authorize_command chặn người khác)."""
+    chat, message = update.effective_chat, update.effective_message
+    if chat.type not in GROUP_TYPES:
+        await message.reply_text("Dùng /scan_members trong nhóm cần quét.")
+        return
+    await message.reply_text("Đang quét thành viên, kết quả sẽ gửi riêng cho bạn.")
+    await _start_scan(context, chat)
+
+
+async def record_seen(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Ghi người bot nhìn thấy (nhắn tin, vào nhóm) để bù cho phần quét thiếu và người vào sau."""
+    chat = update.effective_chat
+    if not chat or chat.type not in GROUP_TYPES:
+        return
+    users = []
+    if update.message:
+        users = [update.effective_user, *update.message.new_chat_members]
+    elif update.chat_member and update.chat_member.new_chat_member.status in {"member", "restricted"}:
+        users = [update.chat_member.new_chat_member.user]
+    bot_data = context.application.bot_data
+    # shortcut: cache trong RAM để không ghi DB mỗi tin nhắn; đầy thì xóa, chỉ tốn thêm vài lần ghi thừa.
+    seen = bot_data.setdefault("members_seen", set())
+    new = [user for user in users if user and not user.is_bot and (chat.id, user.id) not in seen]
+    if not new:
+        return
+    await bot_data["db"].add_members(chat.id, new)
+    if len(seen) >= SEEN_LIMIT:
+        seen.clear()
+    seen.update((chat.id, user.id) for user in new)
