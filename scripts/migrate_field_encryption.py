@@ -34,6 +34,8 @@ async def run(dry_run: bool, yes: bool) -> int:
     client = AsyncMongoClient(uri, tz_aware=True)
     try:
         service = DatabaseService(client[database], key)
+        if not dry_run:
+            await service.ensure_indexes()
         stats = await service.encrypt_existing_data(dry_run=dry_run)
     finally:
         await client.close()
