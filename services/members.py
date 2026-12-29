@@ -95,7 +95,23 @@ async def bot_membership_changed(update: Update, context: ContextTypes.DEFAULT_T
     promoted = old != "administrator" and new == "administrator"
     if joined or promoted:
         await _start_scan(context, event.chat)
-    if old != "administrator" or new == "administrator":
+    if old != "administrator":
+        return
+    if new == "administrator":
+        lost = []
+        if (getattr(event.old_chat_member, "can_delete_messages", False)
+                and not getattr(event.new_chat_member, "can_delete_messages", True)):
+            lost.append("Xóa tin nhắn")
+        if (getattr(event.old_chat_member, "can_restrict_members", False)
+                and not getattr(event.new_chat_member, "can_restrict_members", True)):
+            lost.append("Hạn chế thành viên")
+        if not lost:
+            return
+        text = (f"⚠️ Bot vẫn là quản trị viên nhóm {title} ({event.chat.id}) nhưng bị thu hồi quyền: "
+                f"{', '.join(lost)}. Nội quy và xác minh có thể ngừng hoạt động: bot không gửi được tin "
+                "\"chỉ hiện với bạn\", không khóa chat hoặc không kick được người quá hạn. "
+                "Hãy cấp lại quyền này cho bot.")
+        await _notify_owner_lost_admin(context, event.chat, text)
         return
     if new in {"left", "kicked"}:
         text = (f"⚠️ Bot đã bị gỡ khỏi nhóm {title} ({event.chat.id}). "

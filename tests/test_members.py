@@ -31,11 +31,12 @@ def dms(h):
     return [p["text"] for p in h.telegram.sent("sendMessage") if int(p["chat_id"]) == OWNER_ID]
 
 
-async def membership(h, old, new, chat_id=-1001):
-    def member(status):
-        return admin_payload(BOT) if status == "administrator" else {"status": status, "user": BOT}
+async def membership(h, old, new, chat_id=-1001, old_flags=None, new_flags=None):
+    def member(status, flags):
+        return admin_payload(BOT, **(flags or {})) if status == "administrator" else {"status": status, "user": BOT}
+    member_old, member_new = member(old, old_flags), member(new, new_flags)
     event = {"chat": {"id": chat_id, "type": "supergroup", "title": "G"}, "from": {"id": 7, "is_bot": False, "first_name": "O"},
-             "date": int(dt.datetime.now().timestamp()), "old_chat_member": member(old), "new_chat_member": member(new)}
+             "date": int(dt.datetime.now().timestamp()), "old_chat_member": member_old, "new_chat_member": member_new}
     await h.app.process_update(Update.de_json({"update_id": h._next_id(), "my_chat_member": event}, h.app.bot))
     await asyncio.sleep(0.05)   # quét chạy nền
 
@@ -89,6 +90,16 @@ async def test_owner_is_warned_when_bot_loses_admin_rights_or_is_removed():
 
         await membership(h, "member", "left")
         assert len(dms(h)) == calls                                      # không phải admin từ trước: không báo
+
+        await membership(h, "administrator", "administrator")
+        assert len(dms(h)) == calls                                      # còn đủ quyền: không báo
+
+        await membership(h, "administrator", "administrator",
+                         new_flags={"can_delete_messages": False, "can_restrict_members": False})
+        assert len(dms(h)) == calls + 1
+        assert "vẫn là quản trị viên" in dms(h)[-1]
+        assert "Xóa tin nhắn" in dms(h)[-1] and "Hạn chế thành viên" in dms(h)[-1]
+        assert "thu hồi quyền" in dms(h)[-1]
     finally:
         await h.app.shutdown()
 
