@@ -1,4 +1,4 @@
-# Hướng dẫn cấu hình và triển khai Check ShowBot
+# Hướng dẫn cấu hình và triển khai tutienbotpttsh
 
 Tài liệu này áp dụng cho bản có `/sendto`, `/schedule_sendto`, xác minh thành viên, tu tiên, khóa đêm, lời chào, kênh nhật ký và mã hóa dữ liệu trong MongoDB.
 
@@ -122,7 +122,7 @@ Tạo `/etc/systemd/system/check-showbot.service`:
 
 ```ini
 [Unit]
-Description=Check ShowBot
+Description=tutienbotpttsh
 After=network-online.target
 Wants=network-online.target
 

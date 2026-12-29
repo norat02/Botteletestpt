@@ -97,7 +97,7 @@ class FakeTelegram(BaseRequest):
 def make_settings(**overrides):
     values = dict(
         bot_token="123456:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghi", mongodb_uri="x", mongodb_database="x",
-        bot_name="Check ShowBot", bot_language="vi", owner_id=OWNER_ID, verification_enabled=True,
+        bot_name="tutienbotpttsh", bot_language="vi", owner_id=OWNER_ID, verification_enabled=True,
         verification_hours=24, warning_limit=3, verification_grace_seconds=0, port=8080,
         webhook_url=None, webhook_secret=None, webhook_path="telegram", scheduler_interval_seconds=30,
         log_level="INFO", data_encryption_key="MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",

@@ -1,6 +1,6 @@
 # Tu tiên 
 
-Check ShowBot là bot quản lý nhóm Telegram viết bằng Python 3.11+. Bot lưu dữ liệu trong MongoDB Atlas, không dùng SQLite/PostgreSQL. Bot chỉ gửi lời chào khi chủ bot đặt bằng `/loichao`.
+tutienbotpttsh là bot quản lý nhóm Telegram viết bằng Python 3.11+. Bot lưu dữ liệu trong MongoDB Atlas, không dùng SQLite/PostgreSQL. Bot chỉ gửi lời chào khi chủ bot đặt bằng `/loichao`.
 
 ## Tính năng
 
@@ -52,7 +52,7 @@ Trên Android có thể dùng Termux nếu phiên bản Python và dependencies 
 
 ```bash
 git clone <URL_REPOSITORY_GITHUB>
-cd Check-ShowBot
+cd tutienbotpttsh
 python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
@@ -187,7 +187,7 @@ python3 -m compileall -q .
 
 ```ini
 [Unit]
-Description=Check ShowBot
+Description=tutienbotpttsh
 After=network-online.target
 
 [Service]
