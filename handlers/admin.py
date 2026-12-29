@@ -93,8 +93,29 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     )
 
 
+TELEGRAM_MESSAGE_LIMIT = 4096
+
+
+def split_help_text(text: str = HELP_TEXT, limit: int = TELEGRAM_MESSAGE_LIMIT) -> list[str]:
+    """Chia hướng dẫn thành nhiều tin vì Telegram chỉ nhận mỗi tin tối đa 4096 ký tự."""
+    parts: list[str] = []
+    current = ""
+    for line in text.split("\n"):
+        candidate = f"{current}\n{line}" if current else line
+        if len(candidate) > limit:
+            if current:
+                parts.append(current)
+            current = line
+        else:
+            current = candidate
+    if current:
+        parts.append(current)
+    return parts
+
+
 async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    await update.effective_message.reply_text(HELP_TEXT)
+    for part in split_help_text():
+        await update.effective_message.reply_text(part)
 
 
 async def status(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:

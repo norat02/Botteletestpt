@@ -383,3 +383,44 @@ async def test_due_verification_reminder_is_sent_only_to_user_and_marked_sent():
     assert "Nhóm riêng" in bot.send_message.await_args.kwargs["text"]
     assert "15 phút trước hạn" in bot.send_message.await_args.kwargs["text"]
     assert db.finished == [(-100, 77, "worker", "sent", None)]
+
+
+@pytest.mark.asyncio
+async def test_unopened_private_chat_gets_short_reminder_in_the_group():
+    from telegram.error import Forbidden
+
+    deadline = datetime.now(timezone.utc) + timedelta(minutes=15)
+    record = {"group_id": -100, "user_id": 77, "username": "tester", "group_name": "Nhóm riêng",
+              "reminder_minutes": 15, "deadline": deadline,
+              "verification_status": "pending", "reminder_claimed_by": "worker"}
+
+    class ReminderDatabase:
+        def __init__(self):
+            self.claims = 0
+            self.finished = []
+
+        async def claim_due_verification_reminder(self, worker_id):
+            self.claims += 1
+            return record if self.claims == 1 else None
+
+        async def get_verification_record(self, group_id, user_id):
+            return record
+
+        async def finish_verification_reminder(self, group_id, user_id, worker_id, status, error=None):
+            self.finished.append((group_id, user_id, worker_id, status, error))
+
+    db = ReminderDatabase()
+    bot = SimpleNamespace(send_message=AsyncMock(side_effect=[
+        Forbidden("Forbidden: bot was blocked by the user"), None,
+    ]))
+
+    await process_due_verification_reminders(bot, db, "worker")
+
+    assert bot.send_message.await_count == 2
+    private, group = [call.kwargs for call in bot.send_message.await_args_list]
+    assert private["chat_id"] == 77
+    assert group["chat_id"] == -100
+    assert '@tester' in group["text"] and "tg://user?id=77" in group["text"]
+    assert "15 phút" in group["text"] and "bị loại khỏi nhóm" in group["text"]
+    assert group["parse_mode"] == "HTML"
+    assert db.finished == [(-100, 77, "worker", "unavailable", "private_chat_unavailable")]

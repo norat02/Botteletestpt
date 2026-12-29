@@ -52,4 +52,6 @@ async def test_pressing_menu_button_runs_the_linked_action():
 
     await h.send(text="❓ Trợ giúp", chat=chat, **{"from": owner})
 
-    assert h.telegram.sent("sendMessage")[-1]["text"] == admin.HELP_TEXT
+    parts = [p["text"] for p in h.telegram.sent("sendMessage")]
+    assert all(len(part) <= admin.TELEGRAM_MESSAGE_LIMIT for part in parts)
+    assert "\n".join(parts) == admin.HELP_TEXT

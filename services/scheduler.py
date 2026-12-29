@@ -8,10 +8,10 @@ from datetime import datetime
 from types import SimpleNamespace
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
-from telegram.constants import ChatMemberStatus
+from telegram.constants import ChatMemberStatus, ParseMode
 from telegram.error import BadRequest, Forbidden, NetworkError, TelegramError
 
-from utils.helpers import REPEAT_LABELS, as_utc, format_vn, next_run_after, utc_now
+from utils.helpers import REPEAT_LABELS, as_utc, format_vn, mention, next_run_after, utc_now
 from services.raid import process_raid_expirations
 from services.reports import process_due_reports
 from services import rules
@@ -249,6 +249,24 @@ async def process_claimed_manual_kick_recovery(bot, db, record: dict, worker_id:
             logger.exception("Không lưu được retry recovery manual kick %s", request_id)
 
 
+async def _remind_in_group(bot, record: dict, minutes: int, deadline_text: str) -> None:
+    """Tin nhắc ngắn trong nhóm khi không gửi được cảnh báo riêng cho thành viên."""
+    group_id, user_id = int(record["group_id"]), int(record["user_id"])
+    username = record.get("username")
+    label = f"@{username}" if username else "bạn"
+    try:
+        await bot.send_message(
+            chat_id=group_id,
+            text=(f"{mention(user_id, label)}, chỉ còn {minutes} phút để gửi ảnh hoặc video trong nhóm "
+                  "và hoàn tất xác minh, nếu không bạn sẽ bị loại khỏi nhóm.\n"
+                  f"Hạn chót: {deadline_text}."),
+            parse_mode=ParseMode.HTML,
+            disable_web_page_preview=True,
+        )
+    except TelegramError:
+        logger.warning("Không gửi được nhắc xác minh trong nhóm %s cho user %s", group_id, user_id)
+
+
 async def process_due_verification_reminders(bot, db, worker_id: str) -> None:
     while True:
         record = await db.claim_due_verification_reminder(worker_id)
@@ -277,6 +295,9 @@ async def process_due_verification_reminders(bot, db, worker_id: str) -> None:
         except Forbidden:
             logger.info("Không thể gửi nhắc xác minh riêng cho user=%s; bot chưa được mở chat", user_id)
             await db.finish_verification_reminder(group_id, user_id, worker_id, "unavailable", "private_chat_unavailable")
+            # Người chưa mở chat với bot không nhận được cảnh báo riêng: nhắc ngắn trong nhóm.
+            minutes = int(current.get("reminder_minutes", 10))
+            await _remind_in_group(bot, current, minutes, format_vn(current["deadline"]))
         except TelegramError as exc:
             if is_ambiguous_network_error(exc):
                 logger.warning("Kết quả gửi nhắc xác minh user=%s chưa rõ; không tự gửi lại", user_id)

@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from telegram.ext import ChatMemberHandler, CommandHandler
 
-from handlers.admin import HELP_TEXT, help_command
+from handlers.admin import HELP_TEXT, TELEGRAM_MESSAGE_LIMIT, help_command, split_help_text
 from bot import register_handlers
 
 
@@ -16,7 +16,11 @@ async def test_help_command_shows_clear_groups_and_sendto_usage():
 
     await help_command(update, context)
 
-    text = message.reply_text.await_args.args[0]
+    parts = [call.args[0] for call in message.reply_text.await_args_list]
+    assert all(len(part) <= TELEGRAM_MESSAGE_LIMIT for part in parts)
+    assert len(parts) >= 2
+    text = "\n".join(parts)
+    assert text == HELP_TEXT
     assert "XÁC MINH THÀNH VIÊN" in text
     assert "CẤU HÌNH ADMIN" in text
     assert "QUẢN TRỊ THÀNH VIÊN" in text
@@ -33,6 +37,13 @@ async def test_help_command_shows_clear_groups_and_sendto_usage():
     assert "/cancel_sendto — Hủy phiên gửi." in text
     assert "/kickban_history [1-20]" in text
     assert "không được Telegram cung cấp" in text
+
+
+def test_help_text_is_split_under_the_telegram_limit():
+    parts = split_help_text()
+    assert len(parts) >= 2
+    assert all(len(part) <= TELEGRAM_MESSAGE_LIMIT for part in parts)
+    assert "\n".join(parts) == HELP_TEXT
 
 
 def test_help_retains_all_user_requested_command_names():
