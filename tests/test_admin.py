@@ -54,6 +54,8 @@ def test_help_retains_all_user_requested_command_names():
         "/kick", "/mute", "/unmute", "/warn", "/unwarn", "/userinfo",
         "/stats", "/logs", "/status", "/info", "/sendto", "/cancel_sendto",
         "/my_verification", "/my_verification_reminder", "/kickban_history",
+        "/tu_tien", "/diem_danh", "/duyet_xacminh", "/giahan_xacminh",
+        "/khoadem", "/loichao", "/kenh_nhatky",
     ]
     for command in commands:
         assert command in HELP_TEXT

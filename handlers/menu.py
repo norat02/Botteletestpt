@@ -6,8 +6,9 @@ from typing import Awaitable, Callable
 from telegram import ReplyKeyboardMarkup, Update
 from telegram.ext import ContextTypes, MessageHandler, filters
 
-from handlers import admin, private_send, reports, send_library
+from handlers import admin, cultivation, private_send, reports, send_library
 from handlers import security as security_handlers
+from handlers import settings as group_settings_handlers
 from services import rules
 
 # Bảng menu nút bấm (2 cột) trong chat riêng với chủ bot: (nhãn nút, tên thao tác).
@@ -17,6 +18,8 @@ MENU_ROWS: list[list[tuple[str, str]]] = [
     [("📈 Báo cáo", "report"), ("🚫 Danh sách đen", "gbans")],
     [("🛡 Nội quy", "noiquy"), ("🧹 Hủy gửi", "cancel_sendto")],
     [("⚙️ Trạng thái", "status"), ("❓ Trợ giúp", "help")],
+    [("💎 Tu tiên", "tu_tien"), ("🌙 Khóa đêm", "khoadem")],
+    [("👋 Lời chào", "loichao"), ("🧾 Nhật ký", "kenh_nhatky")],
 ]
 
 LABEL_TO_ACTION = {label: action for row in MENU_ROWS for label, action in row}
@@ -36,6 +39,10 @@ def _actions() -> dict[str, Callable[[Update, ContextTypes.DEFAULT_TYPE], Awaita
         "cancel_sendto": private_send.cancel_send_to,
         "status": admin.status,
         "help": admin.help_command,
+        "tu_tien": cultivation.profile,
+        "khoadem": group_settings_handlers.night_lock_command,
+        "loichao": group_settings_handlers.welcome_command,
+        "kenh_nhatky": group_settings_handlers.log_channel_command,
     }
 
 

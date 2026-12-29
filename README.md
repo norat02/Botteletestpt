@@ -110,6 +110,13 @@ Khi `WEBHOOK_URL` được đặt, bot chạy HTTP listener trong cùng tiến t
 | `/kickban_history [1-20]` | Lịch sử kick/ban của nhóm hiện tại; chỉ `OWNER_ID`, kết quả gửi riêng qua chat bot |
 | `/moderator_add <user_id>`, `/moderator_remove <user_id>` | Chỉ `OWNER_ID` quản lý moderator riêng của nhóm |
 | `/warning_limit <1-100>` | Đặt ngưỡng cảnh cáo trước khi kick; chỉ `OWNER_ID` |
+| `/duyet_xacminh [user_id]` | Duyệt tay xác minh cho thành viên; chỉ `OWNER_ID` |
+| `/giahan_xacminh <giờ> [user_id]` | Cộng thêm giờ vào hạn xác minh đang chờ; chỉ `OWNER_ID` |
+| `/khoadem [bat\|tat\|dat HH:MM-HH:MM]` | Khóa chat ban đêm theo giờ Việt Nam; chủ bot hoặc moderator có quyền admin trong nhóm |
+| `/loichao <nội dung> \| tat` | Đặt hoặc tắt lời chào riêng của nhóm, có `{name}` là tên người mới; chủ bot hoặc moderator có quyền admin trong nhóm |
+| `/kenh_nhatky [tat]` | Đặt nhóm hiện tại làm kênh nhật ký mute/kick/ban; chủ bot hoặc moderator có quyền admin trong nhóm |
+| `/tu_tien` | Xem cảnh giới, linh thạch, hạng và bảng xếp hạng tu tiên của nhóm |
+| `/diem_danh` | Điểm danh mỗi ngày nhận +50 linh thạch; chat trong nhóm được +1 linh thạch |
 
 `OWNER_ID` là chủ bot và có toàn quyền. Chỉ những Telegram user ID được `OWNER_ID` thêm bằng `/moderator_add <user_id>` trong một nhóm cụ thể mới có quyền moderator phụ trong chính nhóm đó; vai trò admin Telegram không tự động cấp quyền bot. Moderator phụ chỉ được dùng `/ban`, `/unban`, `/kick`, `/mute`, `/unmute`, `/warn`, `/unwarn`, `/userinfo` và `/mod_help`. Quyền này không áp dụng sang nhóm khác. Các lệnh thay đổi cấu hình xác minh, whitelist, ngưỡng cảnh cáo hoặc danh sách moderator, cùng báo cáo/log và `/sendto`, vẫn chỉ dành cho `OWNER_ID`. Gỡ quyền bằng `/moderator_remove <user_id>`; thao tác này vẫn dùng được nếu người đó đã rời nhóm. Mọi lệnh quản trị bị từ chối sẽ được báo riêng cho người dùng khi Telegram cho phép.
 
@@ -132,6 +139,10 @@ Trong chat riêng với bot, chủ bot gửi `/start` hoặc `/menu` để mở 
 - 📈 Báo cáo | 🚫 Danh sách đen
 - 🛡 Nội quy | 🧹 Hủy gửi
 - ⚙️ Trạng thái | ❓ Trợ giúp
+- 💎 Tu tiên | 🌙 Khóa đêm
+- 👋 Lời chào | 🧾 Nhật ký
+
+Các nút nhóm như Khóa đêm, Lời chào, Nhật ký và Tu tiên cần dùng trong nhóm; bấm trong chat riêng sẽ được báo dùng trong nhóm.
 
 Bấm nút nào thì bot chạy đúng thao tác đó, giống như gõ lệnh. Người khác gửi `/start` trong chat riêng không thấy bảng menu này.
 
