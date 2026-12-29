@@ -25,14 +25,25 @@ logger = logging.getLogger(__name__)
 
 
 _MEMBER_GONE_MARKERS = ("member not found", "user not found", "participant_id_invalid")
+# Lỗi cho thấy nhóm đã bị xóa, bot bị kick hoặc không còn quyền truy cập.
+_CHAT_UNAVAILABLE_MARKERS = (
+    "chat not found", "forbidden", "bot is not a member",
+    "chat not accessible", "not enough rights",
+)
 
 
 async def _get_member_or_left(bot, group_id: int, user_id: int):
-    """getChatMember, coi "Member not found" là đã rời nhóm thay vì retry vô hạn."""
+    """getChatMember; coi thành viên/nhóm không truy cập được là đã rời nhóm để không retry vô hạn."""
     try:
         return await bot.get_chat_member(group_id, user_id)
-    except BadRequest as exc:
-        if any(marker in str(exc).lower() for marker in _MEMBER_GONE_MARKERS):
+    except (BadRequest, Forbidden) as exc:
+        text = str(exc).lower()
+        if any(marker in text for marker in _MEMBER_GONE_MARKERS):
+            return SimpleNamespace(status=ChatMemberStatus.LEFT)
+        if any(marker in text for marker in _CHAT_UNAVAILABLE_MARKERS):
+            # Nhóm đã bị xóa hoặc bot không còn quyền: không retry vô hạn, chỉ cảnh báo.
+            logger.warning("Không truy cập được nhóm %s cho user %s: %s", group_id, user_id,
+                           exc.__class__.__name__)
             return SimpleNamespace(status=ChatMemberStatus.LEFT)
         raise
 
@@ -120,13 +131,13 @@ async def process_claimed_expiration(bot, db, settings, record: dict, worker_id:
                 await bot.unban_chat_member(chat_id=group_id, user_id=user_id, only_if_banned=True)
                 await _finish_expiration_action(db, record, worker_id, "kick", "Phục hồi unban sau restart")
                 return
-            if kick_phase == "unban_pending":
-                await _finish_expiration_action(db, record, worker_id, "kick", "Đã được unban trước khi phục hồi")
-                return
             if current.status == ChatMemberStatus.LEFT:
                 await db.finish_expiration(group_id, user_id, worker_id, "skipped_left")
                 await db.log_action(group_id=group_id, moderator_id=None, target_user_id=user_id,
                                     action="verification_expired_left", reason="Thành viên đã rời nhóm trước khi phục hồi")
+                return
+            if kick_phase == "unban_pending":
+                await _finish_expiration_action(db, record, worker_id, "kick", "Đã được unban trước khi phục hồi")
                 return
 
         defaults = {"verification_enabled": settings.verification_enabled,
@@ -194,6 +205,25 @@ async def process_claimed_expiration(bot, db, settings, record: dict, worker_id:
                 logger.info("Không xóa được tin nhắc xác minh trong nhóm %s", group_id)
         await notify_log_channel(bot, db, group_id=group_id, action="kick", target_id=user_id,
                                  reason="Không xác minh trước deadline")
+    except (BadRequest, Forbidden) as exc:
+        text = str(exc).lower()
+        if any(marker in text for marker in (*_MEMBER_GONE_MARKERS, *_CHAT_UNAVAILABLE_MARKERS)):
+            logger.warning("Không truy cập được nhóm %s cho user %s: %s", group_id, user_id,
+                           exc.__class__.__name__)
+            try:
+                await db.finish_expiration(group_id, user_id, worker_id, "skipped_left", str(exc)[:500])
+                await db.log_action(group_id=group_id, moderator_id=None, target_user_id=user_id,
+                                    action="verification_expired_unavailable", reason=str(exc)[:500])
+            except Exception:
+                logger.exception("Không lưu được trạng thái bỏ qua cho group=%s user=%s", group_id, user_id)
+            return
+        logger.warning("Telegram từ chối xử lý deadline group=%s user=%s: %s", group_id, user_id,
+                       exc.__class__.__name__)
+        try:
+            await db.retry_expiration(group_id, user_id, worker_id, attempt, exc.__class__.__name__)
+        except Exception:
+            logger.exception("Không lưu được trạng thái retry cho group=%s user=%s", group_id, user_id)
+        return
     except Exception as exc:
         logger.exception("Xử lý deadline thất bại cho group=%s user=%s", group_id, user_id)
         try:

@@ -82,10 +82,26 @@ def _integer(name: str, default: int, minimum: int, maximum: int) -> int:
     return value
 
 
+def _load_env_files(env_file: str | Path | None) -> list[Path]:
+    """Đọc .env nếu có, nhưng biến ENV hiện có luôn ưu tiên."""
+    checked: list[Path] = []
+    candidates: list[Path] = []
+    if env_file is not None:
+        candidates.append(Path(env_file))
+    # Trên Wispbyte, thư mục làm việc có thể khác thư mục chứa mã nguồn.
+    source_env = Path(__file__).resolve().parent / ".env"
+    if source_env not in candidates:
+        candidates.append(source_env)
+    for candidate in candidates:
+        if candidate.exists():
+            load_dotenv(dotenv_path=candidate, override=False)
+            checked.append(candidate)
+    return checked
+
+
 def load_settings(env_file: str | Path | None = ".env") -> Settings:
     """Load and validate settings. Existing process environment takes precedence."""
-    if env_file is not None:
-        load_dotenv(dotenv_path=Path(env_file), override=False)
+    _checked_env_files = _load_env_files(env_file)
 
     token = os.getenv("BOT_TOKEN", "").strip()
     mongo_uri = os.getenv("MONGODB_URI", "").strip()
@@ -101,9 +117,15 @@ def load_settings(env_file: str | Path | None = ".env") -> Settings:
     if owner_id is not None and owner_id <= 0:
         raise ConfigurationError("OWNER_ID phải là Telegram user ID dương.")
 
-    encryption_key = os.getenv("DATA_ENCRYPTION_KEY", "").strip()
+    raw_key = os.getenv("DATA_ENCRYPTION_KEY", "")
+    # Cho phép người dùng dán key có khoảng trắng hoặc dấu ngoặc kép từ panel/env.
+    encryption_key = raw_key.strip().strip('"').strip("'").replace(" ", "").replace("\n", "").replace("\r", "")
     if not encryption_key:
-        raise ConfigurationError("Thiếu DATA_ENCRYPTION_KEY (32 byte, mã base64).")
+        env_hint = ", ".join(str(path) for path in _checked_env_files) or "không có tệp .env"
+        raise ConfigurationError(
+            "Thiếu DATA_ENCRYPTION_KEY (32 byte, mã base64). "
+            f"Đã kiểm tra biến ENV và các tệp .env ({env_hint})."
+        )
     try:
         decoded_key = base64.b64decode(encryption_key, validate=True)
     except (binascii.Error, ValueError) as exc:

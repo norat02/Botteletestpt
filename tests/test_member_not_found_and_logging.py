@@ -42,7 +42,7 @@ async def test_member_not_found_closes_the_deadline_as_left_without_retry():
 
 @pytest.mark.asyncio
 async def test_other_bad_requests_still_go_through_retry():
-    bot, db, settings, record = make_env(BadRequest("Chat not found"))
+    bot, db, settings, record = make_env(BadRequest("Bad request: invalid request"))
 
     await scheduler.process_claimed_expiration(bot, db, settings, record, "w")
 
