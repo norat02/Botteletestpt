@@ -7,7 +7,7 @@ from utils.permissions import require_owner
 
 
 HELP_TEXT = (
-    "CHECK SHOWBOT — HƯỚNG DẪN LỆNH\n\n"
+    "TUTIENBOTPTTSH — HƯỚNG DẪN LỆNH\n\n"
     "XÁC MINH THÀNH VIÊN\n"
     "/verification — Mở menu nút bấm gộp mọi thao tác: bật/tắt, đổi thời hạn, xem đang chờ, "
     "danh sách miễn, trạng thái và mốc nhắc riêng của bạn. Ai cũng dùng được mục cá nhân; "

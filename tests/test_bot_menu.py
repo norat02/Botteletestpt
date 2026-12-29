@@ -6,8 +6,9 @@ from telegram import (
     BotCommandScopeAllPrivateChats,
     BotCommandScopeChat,
 )
+from telegram.error import BadRequest
 
-from bot import configure_command_menu
+from bot import apply_bot_name, configure_command_menu
 
 
 @pytest.mark.asyncio
@@ -81,3 +82,30 @@ async def test_admin_menu_is_sent_only_to_the_configured_owner_chat():
         for command in call.args[0]
     }
     assert expected_admin_commands.isdisjoint(public_commands)
+
+
+@pytest.mark.asyncio
+async def test_bot_name_is_applied_to_telegram_profile():
+    bot = AsyncMock()
+    bot.set_my_name.return_value = True
+
+    assert await apply_bot_name(bot, " tutienbotpttsh ") is True
+
+    bot.set_my_name.assert_awaited_once_with(name="tutienbotpttsh")
+
+
+@pytest.mark.asyncio
+async def test_bot_name_update_failure_does_not_stop_startup():
+    bot = AsyncMock()
+    bot.set_my_name.side_effect = BadRequest("invalid name")
+
+    assert await apply_bot_name(bot, "tutienbotpttsh") is False
+
+
+@pytest.mark.asyncio
+async def test_empty_bot_name_is_skipped():
+    bot = AsyncMock()
+
+    assert await apply_bot_name(bot, "  ") is False
+
+    bot.set_my_name.assert_not_awaited()

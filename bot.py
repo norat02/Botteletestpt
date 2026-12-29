@@ -8,6 +8,7 @@ from contextlib import suppress
 from aiohttp import web
 from telegram import (BotCommand, BotCommandScopeAllGroupChats,
                       BotCommandScopeAllPrivateChats, BotCommandScopeChat, Update)
+from telegram.error import TelegramError
 from telegram.ext import (Application, ApplicationBuilder, CallbackQueryHandler,
                           ChatMemberHandler, CommandHandler, MessageHandler, TypeHandler, filters)
 from telegram.request import HTTPXRequest
@@ -107,6 +108,18 @@ async def configure_command_menu(bot, owner_id: int | None) -> None:
         await bot.set_my_commands(
             OWNER_MENU_COMMANDS, scope=BotCommandScopeChat(chat_id=owner_id)
         )
+
+
+async def apply_bot_name(bot, bot_name: str | None) -> bool:
+    """Đặt tên hiển thị của bot trên Telegram theo BOT_NAME; lỗi không chặn khởi động."""
+    name = (bot_name or "").strip()
+    if not name:
+        return False
+    try:
+        return bool(await bot.set_my_name(name=name))
+    except TelegramError as exc:
+        logger.warning("Không cập nhật được tên bot trên Telegram: %s", exc.__class__.__name__)
+        return False
 
 
 def group_defaults(settings: Settings) -> dict:
@@ -314,6 +327,7 @@ async def run(settings: Settings) -> None:
             label="Cấu hình menu lệnh", max_attempts=None,
             initial_delay=2.0, max_delay=60.0,
         )
+        await apply_bot_name(application.bot, settings.bot_name)
         if not settings.webhook_url:
             if application.updater is None:
                 raise RuntimeError("PTB Updater không khả dụng cho polling.")

@@ -39,6 +39,7 @@ Sao chép `.env.example` thành `.env` khi chạy cục bộ. Điền `BOT_TOKEN
 
 Các giá trị chính:
 
+- `BOT_NAME` là tên hiển thị của bot; khi khởi động bot tự đặt tên này trên Telegram (không đổi được username `@...`, phải đổi trong BotFather).
 - `VERIFICATION_ENABLED`, `VERIFICATION_HOURS` và `WARNING_LIMIT` là giá trị mặc định cho nhóm mới.
 - `VERIFICATION_GRACE_SECONDS` mặc định là 60 giây để xử lý update Telegram đến trễ. Media vẫn phải có timestamp không muộn hơn deadline đã lưu.
 - `WEBHOOK_URL` để trống thì bot chạy polling. Để dùng webhook, điền URL gốc HTTPS công khai đã xác minh, `WEBHOOK_SECRET` ngẫu nhiên dài ít nhất 32 ký tự và `PORT` của hosting. Bot đăng ký URL bằng cách nối `WEBHOOK_PATH` vào URL gốc; URL có query, fragment hoặc userinfo bị từ chối.

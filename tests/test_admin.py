@@ -21,6 +21,7 @@ async def test_help_command_shows_clear_groups_and_sendto_usage():
     assert len(parts) >= 2
     text = "\n".join(parts)
     assert text == HELP_TEXT
+    assert text.startswith("TUTIENBOTPTTSH — HƯỚNG DẪN LỆNH")
     assert "XÁC MINH THÀNH VIÊN" in text
     assert "CẤU HÌNH ADMIN" in text
     assert "QUẢN TRỊ THÀNH VIÊN" in text
