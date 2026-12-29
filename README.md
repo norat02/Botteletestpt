@@ -5,6 +5,9 @@ Check ShowBot là bot quản lý nhóm Telegram viết bằng Python 3.11+. Bot 
 ## Tính năng
 
 - Yêu cầu thành viên mới xác minh bằng ít nhất một ảnh Telegram hoặc video Telegram gửi trực tiếp trong nhóm trong thời hạn cấu hình.
+- Cổng nội quy (mặc định tắt): khi bật, người mới bị khóa chat và phải bấm **✅ Tôi đồng ý** trong 8 giờ; quá hạn thì bị kick. Xác minh chỉ bắt đầu sau khi đồng ý.
+- Thông báo "chỉ hiện với bạn": yêu cầu xác minh, nhắc sai định dạng và xác nhận thành công chỉ người đó thấy. Kèm tin nhắc ngắn trong nhóm có nút **🛡 Xem yêu cầu xác minh** để người đang offline vẫn thấy yêu cầu và bấm mở lại.
+- Bảng menu nút bấm 2 cột trong chat riêng với chủ bot, mở bằng `/start` hoặc `/menu`.
 - Lưu deadline và trạng thái trong MongoDB; quét lại sau khi bot khởi động lại. Claim lease và cập nhật nguyên tử hạn chế xử lý trùng khi chạy nhiều worker.
 - Tự loại thành viên quá hạn sau khi kiểm tra trạng thái thành viên, whitelist và quyền quản trị thực tế trên Telegram.
 - Thành viên có thể tự xem trạng thái và chọn mốc cảnh báo riêng từ 1–60 phút; mặc định là 10 phút.
@@ -22,7 +25,7 @@ Cần Python 3.11 trở lên, MongoDB Atlas và một bot Telegram được tạ
 1. Trong Telegram, nhắn `@BotFather`, chạy `/newbot` và lưu token riêng tư.
 2. Tạo cluster MongoDB Atlas. Tạo database user có mật khẩu mạnh và cấp access từ IP của hosting. Nếu IP không cố định, cấu hình network access theo chính sách bảo mật của Atlas.
 3. Sao chép connection string dạng `mongodb+srv://...`, thay thông tin user/database phù hợp. Không đưa URI vào GitHub hoặc nhật ký.
-4. Thêm bot vào nhóm và cấp quyền administrator gồm quyền ban/restrict members. Bot cần nhận được tin nhắn thành viên mới và ảnh/video trong nhóm.
+4. Thêm bot vào nhóm và cấp quyền administrator gồm quyền ban/restrict members và xóa tin nhắn. Bot cần quyền quản trị viên để gửi thông báo "chỉ hiện với bạn", xóa tin nhắc trong nhóm và kick. Bot cần nhận được tin nhắn thành viên mới và ảnh/video trong nhóm.
 5. Tắt Privacy Mode trong BotFather nếu bot không nhận được media thông thường trong nhóm. Kiểm tra quyền quản trị sau khi đổi cấu hình.
 
 ## Cấu hình môi trường
@@ -83,7 +86,10 @@ Khi `WEBHOOK_URL` được đặt, bot chạy HTTP listener trong cùng tiến t
 
 | Lệnh | Chức năng |
 | --- | --- |
-| `/start`, `/help` | Giới thiệu và trợ giúp; dùng công khai |
+| `/start`, `/help` | Giới thiệu và trợ giúp; dùng công khai. `/start` trong chat riêng với chủ bot mở bảng menu |
+| `/menu` | Mở lại bảng menu nút bấm 2 cột; chỉ chủ bot, trong chat riêng |
+| `/noiquy` | Xem nội quy và hướng dẫn dùng bot; dùng công khai. Chủ bot: `/noiquy dat <nội quy>`, `/noiquy bat`, `/noiquy tat` |
+| `/verification` | Menu xác minh trong nhóm; mục cá nhân cho mọi người, mục quản trị cho `OWNER_ID` |
 | `/status`, `/info` | Trạng thái bot và cấu hình nhóm; chỉ `OWNER_ID` |
 | `/sendto`, `/cancel_sendto` | Chỉ chủ bot dùng trong chat riêng để chọn một, nhiều hoặc tất cả nhóm rồi gửi nhiều tin văn bản, ảnh, video hoặc tài liệu; phiên hết hạn sau 15 phút không hoạt động |
 | `/schedule_sendto`, `/cancel_scheduled_sendto` | Hẹn nội dung tiếp theo gửi tới các nhóm đang chọn theo thời gian UTC; hủy bản nháp trước khi gửi nội dung |
@@ -107,6 +113,26 @@ Khi `WEBHOOK_URL` được đặt, bot chạy HTTP listener trong cùng tiến t
 `OWNER_ID` là chủ bot và có toàn quyền. Chỉ những Telegram user ID được `OWNER_ID` thêm bằng `/moderator_add <user_id>` trong một nhóm cụ thể mới có quyền moderator phụ trong chính nhóm đó; vai trò admin Telegram không tự động cấp quyền bot. Moderator phụ chỉ được dùng `/ban`, `/unban`, `/kick`, `/mute`, `/unmute`, `/warn`, `/unwarn`, `/userinfo` và `/mod_help`. Quyền này không áp dụng sang nhóm khác. Các lệnh thay đổi cấu hình xác minh, whitelist, ngưỡng cảnh cáo hoặc danh sách moderator, cùng báo cáo/log và `/sendto`, vẫn chỉ dành cho `OWNER_ID`. Gỡ quyền bằng `/moderator_remove <user_id>`; thao tác này vẫn dùng được nếu người đó đã rời nhóm. Mọi lệnh quản trị bị từ chối sẽ được báo riêng cho người dùng khi Telegram cho phép.
 
 `/start` và `/help` dùng công khai; `/my_verification` và `/my_verification_reminder` là lệnh tự phục vụ, mỗi người chỉ thao tác dữ liệu của chính mình. Hai lệnh này dùng trong nhóm cần tra cứu; kết quả và xác nhận gửi riêng. Đặt `/my_verification_reminder 5` hoặc `15` để nhận cảnh báo tương ứng số phút trước hạn; mặc định là 10 phút, phạm vi cho phép 1–60 phút. Người dùng cần mở chat riêng với bot và gửi `/start` để nhận cảnh báo chủ động. Lệnh nhắm thành viên nhận đối số user ID dạng số hoặc reply vào tin nhắn. Bot vẫn kiểm tra vai trò Telegram thực tế của mục tiêu và không kick/ban owner hoặc admin nhóm.
+
+### Nội quy nhóm
+
+Cổng nội quy mặc định **tắt**. Chủ bot bật bằng `/noiquy bat`, tắt bằng `/noiquy tat`, đổi nội quy bằng `/noiquy dat <nội quy>` hoặc reply vào tin mẫu (tối đa 3000 ký tự). Khi bật, người mới vào nhóm bị khóa quyền gửi và nhận nội quy dạng tin "chỉ hiện với bạn" kèm nút **✅ Tôi đồng ý**. Họ phải bấm đồng ý trong 8 giờ, nếu không sẽ bị kick. Sau khi đồng ý, bot mở chat và bắt đầu tính hạn xác minh. Nội quy cũng gửi kèm một tin nhắc ngắn trong nhóm có nút **📜 Xem nội quy**; chỉ đúng người đó bấm được nút này.
+
+### Thông báo "chỉ hiện với bạn"
+
+Yêu cầu xác minh khi vào nhóm, tin nhắc sai định dạng và tin xác nhận thành công được gửi dạng "chỉ hiện với bạn", chỉ thành viên đó thấy. Telegram không đảm bảo người đang offline nhận được tin này, nên bot gửi thêm một tin nhắc ngắn trong nhóm có nhắc tên và nút **🛡 Xem yêu cầu xác minh**. Bấm nút, bot gửi lại yêu cầu dạng "chỉ hiện với bạn". Tin nhắc trong nhóm bị xóa khi người đó xác minh xong hoặc bị kick. Cảnh báo trước hạn vẫn gửi riêng; nếu Telegram không cho gửi riêng (người đó chưa mở chat với bot hoặc đã chặn bot), bot nhắc ngắn trong nhóm. Bot cần là quản trị viên để gửi và xóa các tin này.
+
+### Bảng menu `/start` và `/menu`
+
+Trong chat riêng với bot, chủ bot gửi `/start` hoặc `/menu` để mở bảng menu nút bấm 2 cột (thay cho việc gõ lệnh):
+
+- 📢 Gửi tin | 🕒 Lịch gửi
+- 📜 Lịch sử gửi | 📚 Thư viện gửi
+- 📈 Báo cáo | 🚫 Danh sách đen
+- 🛡 Nội quy | 🧹 Hủy gửi
+- ⚙️ Trạng thái | ❓ Trợ giúp
+
+Bấm nút nào thì bot chạy đúng thao tác đó, giống như gõ lệnh. Người khác gửi `/start` trong chat riêng không thấy bảng menu này.
 
 ### Gửi nội dung từ chat riêng
 
