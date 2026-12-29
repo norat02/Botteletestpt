@@ -34,6 +34,22 @@ async def test_chat_adds_cultivation_stones():
 
 
 @pytest.mark.asyncio
+async def test_negative_stones_are_clamped_zero_and_repaired():
+    h = await make_harness()
+    h.mongo["cultivation"].insert_one({"group_id": GROUP, "user_id": 42, "first_name": "Tester",
+                                       "linh_thach": -7, "last_checkin": None})
+    await h.command("/tu_tien")
+    assert "0 linh thạch" in h.telegram.sent("sendMessage")[-1]["text"]
+    assert h.mongo["cultivation"].find_one({"user_id": 42})["linh_thach"] == 0
+    h.mongo["cultivation"].update_one({"user_id": 42}, {"$set": {"linh_thach": -5}})
+    await h.command("/diem_danh")
+    assert h.mongo["cultivation"].find_one({"user_id": 42})["linh_thach"] == 50
+    h.mongo["cultivation"].update_one({"user_id": 42}, {"$set": {"linh_thach": -3}})
+    await h.send(text="xin chào")
+    assert h.mongo["cultivation"].find_one({"user_id": 42})["linh_thach"] == 0
+
+
+@pytest.mark.asyncio
 async def test_welcome_custom_text_has_new_member_name():
     h = await make_harness()
     await h.command("/loichao Xin chào {name}!", user_id=OWNER)

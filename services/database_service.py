@@ -74,7 +74,13 @@ def _decrypt_doc(name: str, doc: dict[str, Any], crypto: FieldCrypto) -> dict[st
     return result if changed else doc
 
 
-def _encrypt_update(name: str, update: dict[str, Any], crypto: FieldCrypto) -> dict[str, Any]:
+def _encrypt_update(name: str, update: Any, crypto: FieldCrypto) -> Any:
+    if isinstance(update, list):  # aggregation pipeline
+        return [
+            {**stage, "$set": _encrypt_doc(name, stage["$set"], crypto)}
+            if isinstance(stage, dict) and isinstance(stage.get("$set"), dict) else stage
+            for stage in update
+        ]
     update = copy.deepcopy(update)
     for op in ("$set", "$setOnInsert"):
         values = update.get(op)
