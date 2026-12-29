@@ -74,11 +74,13 @@ Bot kiểm tra lại membership trước mỗi lần gửi. Nếu lỗi mạng l
 
 ## 5. Cách hẹn giờ
 
-Sau khi đã xác nhận nhóm bằng `/sendto`, dùng thời gian UTC:
+Sau khi đã xác nhận nhóm bằng `/sendto`, nhập thời gian theo giờ Việt Nam (UTC+7):
 
 ```text
-/schedule_sendto 2026-12-20 15:30 UTC
+/schedule_sendto 2026-12-20 15:30
 ```
+
+Nếu muốn nhập theo giờ UTC, thêm hậu tố `UTC`, ví dụ `/schedule_sendto 2026-12-20 15:30 UTC`. Có thể thêm `daily` hoặc `weekly` để gửi lặp hàng ngày hoặc hàng tuần.
 
 Sau đó gửi một văn bản, ảnh, video, tài liệu hoặc album. Nội dung không bị tải vào MongoDB; bot chỉ lưu `source_chat_id`, các `message_ids`, danh sách `group_ids` và thời điểm chạy. MongoDB giữ lịch qua restart.
 
@@ -106,7 +108,7 @@ Khi khởi động, bot tự tạo index cho collection `send_schedules`. Không
 - Giới hạn Network Access chỉ cho IP server production nếu có thể.
 - Dùng database user riêng với quyền tối thiểu trên database bot.
 - Bật backup/PITR theo chính sách dữ liệu.
-- Kiểm tra timezone và thời gian hệ điều hành của server; lệnh hẹn giờ của bot dùng UTC.
+- Kiểm tra timezone và thời gian hệ điều hành của server; lệnh hẹn giờ nhận giờ Việt Nam (UTC+7), còn thời gian lưu trong database theo UTC.
 
 ## 7. Chạy bằng systemd
 
@@ -163,7 +165,7 @@ Sau khi bot lên:
 
 1. Gửi `/status` để kiểm tra kết nối.
 2. Chọn một nhóm kiểm thử bằng `/sendto` và gửi một tin không nhạy cảm.
-3. Tạo lịch cách hiện tại vài phút bằng UTC.
+3. Tạo lịch cách hiện tại vài phút theo giờ Việt Nam.
 4. Xác nhận lịch được gửi đúng một lần.
 5. Kiểm tra log không có lỗi MongoDB/Telegram.
 
