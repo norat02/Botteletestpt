@@ -17,6 +17,7 @@ from telegram.ext import ApplicationHandlerStop, ContextTypes
 from handlers.member_reports import NO_PERMISSIONS
 from handlers.wordfilters import _norm, is_staff
 from services import gban
+from services.audit_channel import notify_log_channel
 from utils.helpers import user_label, utc_now
 
 logger = logging.getLogger(__name__)
@@ -62,6 +63,8 @@ async def punish(context: ContextTypes.DEFAULT_TYPE, chat, user) -> None:
             await bot.restrict_chat_member(chat.id, user.id, NO_PERMISSIONS, until_date=utc_now() + mute)
         except TelegramError as exc:
             described += f" (chưa mute được, bot thiếu quyền: {exc})"
+        await notify_log_channel(bot, db, group_id=chat.id, action="mute", target_id=user.id,
+                                 actor_id=bot.id, reason=f"Spam tin nhắn lần {strike}")
         text = f"⚠️ {name} gửi tin giống nhau liên tục (lần {strike}): cảnh cáo, {described}."
         action = "mute"
     else:

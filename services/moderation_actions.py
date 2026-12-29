@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 
+from services.audit_channel import notify_log_channel
 from services.telegram_service import remove_member
 from utils.permissions import bot_can_restrict
 
@@ -27,6 +28,8 @@ async def perform_ban(
         await db.purge_kickban_history_event(event_id)
     except Exception:
         logger.exception("Đã ban user %s ở nhóm %s nhưng chưa lưu/dọn được dữ liệu (%s)", user_id, group_id, event_id)
+    await notify_log_channel(bot, db, group_id=group_id, action="ban", target_id=user_id,
+                             actor_id=actor_id, reason=reason)
 
 
 async def warn_member(bot, bot_data: dict, group_id: int, user_id: int, actor_id: int, reason: str,

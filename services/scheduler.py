@@ -12,6 +12,8 @@ from telegram.constants import ChatMemberStatus, ParseMode
 from telegram.error import BadRequest, Forbidden, NetworkError, TelegramError
 
 from utils.helpers import REPEAT_LABELS, as_utc, format_vn, mention, next_run_after, utc_now
+from services.audit_channel import notify_log_channel
+from services.night_lock import process_night_lock
 from services.raid import process_raid_expirations
 from services.reports import process_due_reports
 from services import rules
@@ -190,6 +192,8 @@ async def process_claimed_expiration(bot, db, settings, record: dict, worker_id:
                 await bot.delete_message(group_id, record["prompt_message_id"])
             except Exception:
                 logger.info("Không xóa được tin nhắc xác minh trong nhóm %s", group_id)
+        await notify_log_channel(bot, db, group_id=group_id, action="kick", target_id=user_id,
+                                 reason="Không xác minh trước deadline")
     except Exception as exc:
         logger.exception("Xử lý deadline thất bại cho group=%s user=%s", group_id, user_id)
         try:
@@ -239,6 +243,9 @@ async def process_claimed_manual_kick_recovery(bot, db, record: dict, worker_id:
             await db.purge_kickban_history_event(f"manual-kick:{request_id}")
 
         await db.finish_manual_kick_recovery(request_id, worker_id, status, reason if status != "completed" else None)
+        if status == "completed":
+            await notify_log_channel(bot, db, group_id=group_id, action="kick", target_id=user_id,
+                                     actor_id=record.get("actor_id"), reason=record.get("reason"))
         if status in {"completed", "uncertain_ban", "failed"}:
             await db.delete_terminal_manual_kick_recovery(request_id)
         try:
@@ -488,6 +495,7 @@ async def scheduler_loop(bot, db, settings, stop_event: asyncio.Event | None = N
             await process_due_reports(bot, db)
             await process_raid_expirations(bot, db, settings)
             await rules.expire(bot, db, settings.owner_id)
+            await process_night_lock(bot, db)
         except Exception:
             logger.exception("Không quét được deadline; sẽ thử lại ở chu kỳ kế tiếp")
         try:

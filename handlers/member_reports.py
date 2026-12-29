@@ -383,6 +383,9 @@ async def _execute(context: ContextTypes.DEFAULT_TYPE, report: dict, code: str, 
         except TelegramError as exc:
             return False, f"Không mute được: {failure_reason(exc, action='mute')}"
         await audit("mute", {"duration_minutes": MUTE_MINUTES})
+        from services.audit_channel import notify_log_channel
+        await notify_log_channel(bot, db, group_id=group_id, action="mute", target_id=target_id,
+                                 actor_id=actor_id, reason=reason)
         return True, f"đã mute {MUTE_MINUTES} phút"
 
     if code == "kick":

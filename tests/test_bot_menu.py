@@ -26,7 +26,7 @@ async def test_command_menu_limits_management_commands_to_owner_private_chat():
     owner_commands = {command.command for command in owner_call.args[0]}
 
     assert private_commands == {"start", "help"}
-    assert group_commands == {"start", "help", "verification", "tocao", "noiquy"}
+    assert group_commands == {"start", "help", "verification", "tocao", "noiquy", "tu_tien", "diem_danh"}
     assert {"ban", "verification_on", "moderator_add", "sendto", "logs"}.isdisjoint(group_commands)
     assert {"ban", "verification", "moderator_add", "sendto", "logs"} <= owner_commands
     assert {"verification_on", "verification_off", "my_verification"}.isdisjoint(owner_commands)
@@ -45,7 +45,7 @@ async def test_command_menu_without_owner_does_not_publish_management_commands()
         for call in bot.set_my_commands.await_args_list
         for command in call.args[0]
     }
-    assert all_public_commands == {"start", "help", "verification", "tocao", "noiquy"}
+    assert all_public_commands == {"start", "help", "verification", "tocao", "noiquy", "tu_tien", "diem_danh"}
     assert "ban" not in all_public_commands
     assert "verification_on" not in all_public_commands
 

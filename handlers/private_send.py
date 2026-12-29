@@ -279,6 +279,7 @@ async def authorize_command(update: Update, context: ContextTypes.DEFAULT_TYPE) 
     command = text.split(maxsplit=1)[0].split("@", 1)[0].lower() if text else ""
     public_commands = {
         "/start", "/help", "/verification", "/tocao", "/noiquy", "/my_verification", "/my_verification_reminder",
+        "/tu_tien", "/diem_danh",
     }
     if command in public_commands and user:
         return

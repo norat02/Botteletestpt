@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 
+from services.audit_channel import notify_log_channel
 from utils.network import retry_network_call
 
 
@@ -39,6 +40,8 @@ async def remove_member(
             await db.purge_kickban_history_event(event_id)
             await db.finish_manual_kick_recovery(request_id, request_id, "completed")
             await db.delete_terminal_manual_kick_recovery(request_id)
+            await notify_log_channel(bot, db, group_id=chat_id, action="kick", target_id=user_id,
+                                     actor_id=actor_id, reason=reason)
             return
         except Exception as exc:
             try:
@@ -66,3 +69,5 @@ async def remove_member(
             "Telegram đã xác nhận ban nhưng không gỡ được ban; thành viên có thể vẫn bị cấm. "
             "Kiểm tra quyền bot và trạng thái thành viên."
         ) from exc
+    await notify_log_channel(bot, db, group_id=chat_id, action="kick", target_id=user_id,
+                             actor_id=actor_id, reason=reason)

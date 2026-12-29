@@ -17,7 +17,7 @@ from database import create_database
 from handlers import (admin, menu, moderation, private_send,
                       settings as group_settings_handlers, statistics, verification,
                       verification_menu)
-from handlers import antispam, member_reports, reports, send_library
+from handlers import antispam, cultivation, member_reports, reports, send_library
 from handlers import security as security_handlers
 from handlers import spam, wordfilters, worldchat
 from services import members, rules
@@ -40,7 +40,10 @@ REPORT_MEMBER_COMMAND = BotCommand("tocao", "Tố cáo tin nhắn (reply vào ti
 
 RULES_COMMAND = BotCommand("noiquy", "Xem nội quy và hướng dẫn dùng bot")
 
-GROUP_MENU_COMMANDS = [*PRIVATE_MENU_COMMANDS, VERIFICATION_MENU_COMMAND, REPORT_MEMBER_COMMAND, RULES_COMMAND]
+TU_TIEN_COMMANDS = [BotCommand("tu_tien", "Xem cảnh giới và bảng xếp hạng tu tiên"),
+                    BotCommand("diem_danh", "Điểm danh nhận linh thạch mỗi ngày")]
+GROUP_MENU_COMMANDS = [*PRIVATE_MENU_COMMANDS, VERIFICATION_MENU_COMMAND, REPORT_MEMBER_COMMAND, RULES_COMMAND,
+                       *TU_TIEN_COMMANDS]
 
 OWNER_MENU_COMMANDS = [
     BotCommand("start", "Bắt đầu sử dụng bot"),
@@ -83,6 +86,12 @@ OWNER_MENU_COMMANDS = [
     BotCommand("warning_limit", "Đặt ngưỡng cảnh cáo trước khi kick"),
     BotCommand("stats", "Xem thống kê nhóm"),
     BotCommand("logs", "Xem nhật ký hoạt động"),
+    BotCommand("duyet_xacminh", "Duyệt tay xác minh cho thành viên"),
+    BotCommand("giahan_xacminh", "Gia hạn xác minh thêm giờ"),
+    BotCommand("khoadem", "Khóa chat ban đêm theo giờ Việt Nam"),
+    BotCommand("loichao", "Đặt lời chào riêng cho nhóm"),
+    BotCommand("kenh_nhatky", "Đặt nhóm làm kênh nhật ký mute/kick/ban"),
+    *TU_TIEN_COMMANDS,
 ]
 
 
@@ -136,6 +145,17 @@ def register_handlers(application: Application) -> None:
     application.add_handler(CallbackQueryHandler(rules.callback, pattern=rules.CALLBACK_PATTERN))
     application.add_handler(CommandHandler("tucam", wordfilters.tucam))
     application.add_handler(CommandHandler("traloi", wordfilters.traloi))
+    application.add_handler(CommandHandler("tu_tien", cultivation.profile))
+    application.add_handler(CommandHandler("diem_danh", cultivation.checkin))
+    application.add_handler(MessageHandler(
+        filters.ChatType.GROUPS & filters.UpdateType.MESSAGE & ~filters.COMMAND & (filters.TEXT | filters.CAPTION),
+        cultivation.on_message,
+    ), group=6)
+    application.add_handler(CommandHandler("duyet_xacminh", verification.verify_approve))
+    application.add_handler(CommandHandler("giahan_xacminh", verification.verify_extend))
+    application.add_handler(CommandHandler("khoadem", group_settings_handlers.night_lock_command))
+    application.add_handler(CommandHandler("loichao", group_settings_handlers.welcome_command))
+    application.add_handler(CommandHandler("kenh_nhatky", group_settings_handlers.log_channel_command))
     application.add_handler(MessageHandler(
         filters.ChatType.GROUPS & filters.UpdateType.MESSAGE & filters.TEXT & ~filters.COMMAND, spam.check), group=1)
     # group 2 chạy trước chat thế giới (group 4): tin vi phạm không được chuyển đi.

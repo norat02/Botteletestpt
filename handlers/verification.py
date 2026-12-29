@@ -88,6 +88,12 @@ async def _begin_verification(
     )
     if not created:
         return
+    if not confirmed and group_settings.get("welcome_text"):
+        welcome = str(group_settings["welcome_text"]).replace("{name}", user.first_name or "bạn")
+        try:
+            await context.bot.send_message(chat.id, welcome[:4096])
+        except TelegramError:
+            logger.info("Không gửi được lời chào nhóm %s", chat.id)
     if screen.extra.get("security_restricted") and not await security.restrict_media_only(context, chat, user):
         # Bot không hạn chế được (thiếu quyền): đừng ghi nhớ là đã hạn chế để khỏi gỡ thừa sau này.
         await db.verification.update_one(
@@ -553,3 +559,89 @@ async def verification_exempt(update: Update, context: ContextTypes.DEFAULT_TYPE
     await db.log_action(group_id=chat.id, moderator_id=update.effective_user.id, target_user_id=user_id,
                         action="verification_exempt_added", reason=reason_text)
     await update.effective_message.reply_text(f"Đã miễn xác minh cho user {user_id} trong nhóm này.")
+
+
+async def _owner_target(update: Update, context: ContextTypes.DEFAULT_TYPE, *, skip_arg: int = 0) -> tuple[int | None, str]:
+    from utils.validators import parse_user_id
+
+    message = update.effective_message
+    replied = message.reply_to_message.from_user if message and message.reply_to_message else None
+    if replied:
+        return int(replied.id), ""
+    args = context.args or []
+    if len(args) > skip_arg:
+        target = parse_user_id(args[skip_arg])
+        if target:
+            return target, ""
+        return None, "user_id không hợp lệ."
+    return None, "Hãy reply tin nhắn của thành viên hoặc nhập user_id."
+
+
+async def verify_approve(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """/duyet_xacminh [user_id]: chủ bot duyệt tay xác minh cho một thành viên."""
+    from types import SimpleNamespace
+
+    from utils.permissions import can_moderate
+
+    message, chat = update.effective_message, update.effective_chat
+    if not chat or chat.type not in {ChatType.GROUP, ChatType.SUPERGROUP}:
+        await message.reply_text("Lệnh này chỉ dùng trong nhóm.")
+        return
+    allowed, reason = await can_moderate(update, context, permission="admin")
+    if not allowed:
+        await message.reply_text(reason)
+        return
+    target, error = await _owner_target(update, context)
+    if error or target is None:
+        await message.reply_text(error)
+        return
+    db = context.application.bot_data["db"]
+    record = await db.approve_verification(chat.id, target)
+    if not record:
+        await message.reply_text(f"User {target} không có lượt xác minh nào đang chờ.")
+        return
+    if record.get("security_restricted"):
+        await security.lift_media_restriction(context, chat, SimpleNamespace(id=target))
+    await db.log_action(group_id=chat.id, moderator_id=update.effective_user.id, target_user_id=target,
+                        action="verification_approved", reason="Chủ bot duyệt tay")
+    if record.get("prompt_message_id"):
+        try:
+            await context.bot.delete_message(chat.id, record["prompt_message_id"])
+        except TelegramError:
+            pass
+    await message.reply_text(f"Đã duyệt xác minh cho user {target}.")
+
+
+async def verify_extend(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """/giahan_xacminh <giờ> [user_id] hoặc reply: cộng thêm giờ vào hạn xác minh đang chờ."""
+    from utils.permissions import can_moderate
+
+    message, chat = update.effective_message, update.effective_chat
+    if not chat or chat.type not in {ChatType.GROUP, ChatType.SUPERGROUP}:
+        await message.reply_text("Lệnh này chỉ dùng trong nhóm.")
+        return
+    allowed, reason = await can_moderate(update, context, permission="admin")
+    if not allowed:
+        await message.reply_text(reason)
+        return
+    args = context.args or []
+    try:
+        hours = int(args[0])
+    except (IndexError, ValueError):
+        hours = 0
+    if not 1 <= hours <= 168:
+        await message.reply_text("Cú pháp: /giahan_xacminh <1-168> [user_id] hoặc reply tin nhắn thành viên.")
+        return
+    replied = bool(message.reply_to_message and message.reply_to_message.from_user)
+    target, error = await _owner_target(update, context, skip_arg=1 if len(args) > 1 and not replied else 99)
+    if error or target is None:
+        await message.reply_text(error)
+        return
+    db = context.application.bot_data["db"]
+    record = await db.extend_verification(chat.id, target, hours)
+    if not record:
+        await message.reply_text(f"User {target} không có lượt xác minh nào đang chờ.")
+        return
+    await db.log_action(group_id=chat.id, moderator_id=update.effective_user.id, target_user_id=target,
+                        action="verification_extended", reason=f"+{hours} giờ")
+    await message.reply_text(f"Đã gia hạn xác minh cho user {target} thêm {hours} giờ. Hạn mới: {format_vn(record['deadline'])}.")

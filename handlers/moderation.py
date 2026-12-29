@@ -8,6 +8,7 @@ from telegram import ChatPermissions, Update
 from telegram.constants import ChatMemberStatus, ChatType
 from telegram.ext import ContextTypes
 
+from services.audit_channel import notify_log_channel
 from services.telegram_service import remove_member
 from utils.helpers import format_vn
 from utils.permissions import bot_can_restrict, can_moderate, is_protected_target, require_owner
@@ -115,6 +116,9 @@ async def _audit(update, context, action: str, target_id: int, reason: str, deta
         )
     except Exception:
         logger.exception("Thao tác %s đã chạy nhưng không lưu được audit log", action)
+    if action in {"ban", "mute"}:
+        await notify_log_channel(getattr(context, "bot", None), db, group_id=group_id, action=action, target_id=target_id,
+                                 actor_id=update.effective_user.id, reason=reason)
     return history_saved
 
 

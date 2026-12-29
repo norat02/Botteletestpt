@@ -138,3 +138,105 @@ async def _change_moderator(update: Update, context: ContextTypes.DEFAULT_TYPE, 
         if not menu_updated:
             result += " Quyền đã bị gỡ; Telegram có thể còn hiện menu cũ nhưng lệnh sẽ bị từ chối."
     await message.reply_text(result)
+
+
+async def night_lock_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """/khoadem [bat|tat|dat HH:MM-HH:MM]: khóa chat ban đêm theo giờ Việt Nam."""
+    message, chat = update.effective_message, update.effective_chat
+    if not chat or chat.type not in {ChatType.GROUP, ChatType.SUPERGROUP}:
+        await message.reply_text("Lệnh này chỉ dùng trong nhóm.")
+        return
+    allowed, reason = await can_moderate(update, context, permission="admin")
+    if not allowed:
+        await message.reply_text(reason)
+        return
+    from services.night_lock import DEFAULT_END, DEFAULT_START, parse_window
+    from services.security import FALLBACK_DEFAULT
+
+    db = context.application.bot_data["db"]
+    settings = await db.get_settings(chat.id, context.application.bot_data.get("group_defaults", {}))
+    parts = (message.text or "").split(maxsplit=2)
+    action = parts[1].lower() if len(parts) > 1 else ""
+    if action in {"bat", "on"}:
+        await db.update_settings(chat.id, {"night_lock_enabled": True})
+        await message.reply_text(
+            f"Đã bật khóa đêm {settings.get('night_lock_start') or DEFAULT_START}–"
+            f"{settings.get('night_lock_end') or DEFAULT_END} (giờ VN)."
+        )
+    elif action in {"tat", "off"}:
+        await db.update_settings(chat.id, {"night_lock_enabled": False})
+        if settings.get("night_lock_state") == "closed":
+            try:
+                permissions = (await context.bot.get_chat(chat.id)).permissions or FALLBACK_DEFAULT
+            except Exception:
+                permissions = FALLBACK_DEFAULT
+            await context.bot.set_chat_permissions(chat.id, permissions)
+            await db.update_settings(chat.id, {"night_lock_state": "open"})
+        await message.reply_text("Đã tắt khóa đêm.")
+    elif action == "dat":
+        window = parse_window(parts[2] if len(parts) > 2 else "")
+        if not window:
+            await message.reply_text("Cú pháp: /khoadem dat HH:MM-HH:MM (ví dụ 23:00-06:00).")
+            return
+        await db.update_settings(chat.id, {"night_lock_start": window[0], "night_lock_end": window[1],
+                                           "night_lock_enabled": True})
+        await message.reply_text(f"Đã đặt khóa đêm {window[0]}–{window[1]} (giờ VN).")
+    else:
+        state = "đang bật" if settings.get("night_lock_enabled") else "đang tắt"
+        await message.reply_text(
+            f"Khóa đêm {state}: {settings.get('night_lock_start') or DEFAULT_START}–"
+            f"{settings.get('night_lock_end') or DEFAULT_END} (giờ VN).\n"
+            "Dùng /khoadem bat | tat | dat HH:MM-HH:MM."
+        )
+
+
+async def welcome_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """/loichao <nội dung> | tat: lời chào riêng từng nhóm, có {name} là tên người mới."""
+    message, chat = update.effective_message, update.effective_chat
+    if not chat or chat.type not in {ChatType.GROUP, ChatType.SUPERGROUP}:
+        await message.reply_text("Lệnh này chỉ dùng trong nhóm.")
+        return
+    allowed, reason = await can_moderate(update, context, permission="admin")
+    if not allowed:
+        await message.reply_text(reason)
+        return
+    db = context.application.bot_data["db"]
+    parts = (message.text or "").split(maxsplit=1)
+    arg = parts[1].strip() if len(parts) > 1 else ""
+    if not arg:
+        settings = await db.get_settings(chat.id, context.application.bot_data.get("group_defaults", {}))
+        current = settings.get("welcome_text")
+        if current:
+            await message.reply_text(f"Lời chào hiện tại:\n{current}")
+        else:
+            await message.reply_text("Chưa đặt lời chào. Dùng /loichao <nội dung>, có {name} là tên người mới.")
+        return
+    if arg.lower() in {"tat", "off"}:
+        await db.update_settings(chat.id, {"welcome_text": None})
+        await message.reply_text("Đã tắt lời chào.")
+        return
+    if len(arg) > 500:
+        await message.reply_text("Lời chào tối đa 500 ký tự.")
+        return
+    await db.update_settings(chat.id, {"welcome_text": arg})
+    await message.reply_text("Đã lưu lời chào. Dùng {name} để chèn tên người mới.")
+
+
+async def log_channel_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """/kenh_nhatky [tat]: đặt nhóm hiện tại làm kênh nhật ký mute/kick/ban."""
+    message, chat = update.effective_message, update.effective_chat
+    if not chat or chat.type not in {ChatType.GROUP, ChatType.SUPERGROUP}:
+        await message.reply_text("Lệnh này chỉ dùng trong nhóm.")
+        return
+    allowed, reason = await can_moderate(update, context, permission="admin")
+    if not allowed:
+        await message.reply_text(reason)
+        return
+    db = context.application.bot_data["db"]
+    action = (context.args or [""])[0].lower()
+    if action in {"tat", "off"}:
+        await db.set_log_channel(None)
+        await message.reply_text("Đã tắt kênh nhật ký.")
+        return
+    await db.set_log_channel(chat.id)
+    await message.reply_text("Đã đặt nhóm này làm kênh nhật ký mute/kick/ban.")

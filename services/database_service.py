@@ -45,6 +45,8 @@ class DatabaseService:
         self.raid_state = database["raid_state"]
         self.spam_strikes = database["spam_strikes"]
         self.rules_pending = database["rules_pending"]
+        self.cultivation = database["cultivation"]
+        self.bot_config = database["bot_config"]
 
     async def ensure_indexes(self) -> None:
         await self.users.create_index([("user_id", ASCENDING)], unique=True)
@@ -95,6 +97,8 @@ class DatabaseService:
         await self.spam_strikes.create_index([("user_id", ASCENDING)], unique=True)
         await self.rules_pending.create_index([("group_id", ASCENDING), ("user_id", ASCENDING)], unique=True)
         await self.rules_pending.create_index([("deadline", ASCENDING)])
+        await self.cultivation.create_index([("group_id", ASCENDING), ("user_id", ASCENDING)], unique=True)
+        await self.cultivation.create_index([("group_id", ASCENDING), ("linh_thach", DESCENDING)])
         await self.raid_state.create_index([("active", ASCENDING), ("until", ASCENDING)])
         await self.report_settings.create_index([("owner_id", ASCENDING)], unique=True)
         await self.report_settings.create_index([("mode", ASCENDING), ("next_run_at", ASCENDING)])
@@ -763,6 +767,67 @@ class DatabaseService:
              "$inc": {"attempts": 1}},
             sort=[("deadline", ASCENDING)], return_document=ReturnDocument.AFTER,
         )
+
+    async def approve_verification(self, group_id: int, user_id: int) -> dict[str, Any] | None:
+        """Owner duyệt tay: người đang chờ xác minh thành đã xác minh."""
+        now = utc_now()
+        record = await self.verification.find_one(
+            {"group_id": int(group_id), "user_id": int(user_id), "verification_status": "pending"}
+        )
+        if not record:
+            return None
+        result = await self.verification.update_one(
+            {"group_id": int(group_id), "user_id": int(user_id), "verification_status": "pending"},
+            {"$set": {"verification_status": "verified", "verification_type": "manual",
+                      "verified_at": now, "kick_status": "not_required", "updated_at": now},
+             "$unset": {"reminder_at": "", "reminder_status": "", "reminder_claimed_by": "",
+                        "reminder_lease_until": "", "reminder_error": "", "reminder_attempts": "",
+                        "reminder_10m_status": "", "lease_until": "", "claimed_by": "", "retry_at": ""}},
+        )
+        return record if result.modified_count == 1 else None
+
+    async def extend_verification(self, group_id: int, user_id: int, hours: int) -> dict[str, Any] | None:
+        """Cộng thêm giờ vào hạn xác minh còn đang chờ."""
+        now = utc_now()
+        record = await self.verification.find_one(
+            {"group_id": int(group_id), "user_id": int(user_id), "verification_status": "pending"}
+        )
+        if not record:
+            return None
+        old_deadline = record.get("deadline") or now
+        old_deadline = old_deadline.astimezone(timezone.utc) if old_deadline.tzinfo else old_deadline.replace(tzinfo=timezone.utc)
+        deadline = max(old_deadline, now) + timedelta(hours=hours)
+        minutes = int(record.get("reminder_minutes", 10))
+        fields = {"deadline": deadline, "reminder_at": deadline - timedelta(minutes=minutes), "updated_at": now}
+        if record.get("kick_status") in {"paused_rights", "retry"}:
+            fields["kick_status"] = "pending"
+        result = await self.verification.update_one(
+            {"group_id": int(group_id), "user_id": int(user_id), "verification_status": "pending",
+             "deadline": record.get("deadline")},
+            {"$set": fields,
+             "$unset": {"reminder_status": "", "reminder_claimed_by": "", "reminder_lease_until": "",
+                        "reminder_error": "", "reminder_10m_status": "", "retry_at": "",
+                        "lease_until": "", "claimed_by": ""}},
+        )
+        return {**record, **fields} if result.modified_count == 1 else None
+
+    async def list_night_lock_groups(self) -> list[dict[str, Any]]:
+        return await self.group_settings.find(
+            {"night_lock_enabled": True},
+            {"group_id": 1, "night_lock_start": 1, "night_lock_end": 1, "night_lock_state": 1},
+        ).to_list(None)
+
+    async def get_log_channel(self) -> int | None:
+        doc = await self.bot_config.find_one({"_id": "log_channel"})
+        return int(doc["chat_id"]) if doc and doc.get("chat_id") else None
+
+    async def set_log_channel(self, chat_id: int | None) -> None:
+        if chat_id is None:
+            await self.bot_config.delete_one({"_id": "log_channel"})
+        else:
+            await self.bot_config.update_one(
+                {"_id": "log_channel"}, {"$set": {"chat_id": int(chat_id), "updated_at": utc_now()}}, upsert=True
+            )
 
     async def finish_expiration(
         self, group_id: int, user_id: int, worker_id: str, status: str,
