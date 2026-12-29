@@ -91,14 +91,29 @@ async def bot_can_restrict(bot, chat_id: int) -> tuple[bool, str]:
     return result
 
 
-async def _check_bot_rights(bot, chat_id: int) -> tuple[bool, str]:
+async def _fetch_bot_member(bot, chat_id: int):
     try:
-        member = await get_live_member(bot, chat_id, bot.id)
+        return await get_live_member(bot, chat_id, bot.id), None
     except Exception as exc:
-        return False, f"Không kiểm tra được quyền bot: {exc}"
+        return None, exc
+
+
+def _missing_kick_rights(member) -> str | None:
     if member.status not in ADMIN_STATUSES:
-        return False, "Bot cần là quản trị viên của nhóm."
+        return "not_admin"
     if member.status == ChatMemberStatus.ADMINISTRATOR and not getattr(member, "can_restrict_members", False):
+        return "restrict"
+    return None
+
+
+async def _check_bot_rights(bot, chat_id: int) -> tuple[bool, str]:
+    member, error = await _fetch_bot_member(bot, chat_id)
+    if error is not None:
+        return False, f"Không kiểm tra được quyền bot: {error}"
+    missing = _missing_kick_rights(member)
+    if missing == "not_admin":
+        return False, "Bot cần là quản trị viên của nhóm."
+    if missing:
         return False, "Bot cần quyền hạn chế thành viên."
     return True, ""
 
@@ -110,10 +125,9 @@ JOIN_GATE_RIGHTS_HINT = (
 
 async def check_join_gate_rights(bot, chat_id: int) -> tuple[bool, str]:
     """Kiểm tra bot đủ quyền gửi tin "chỉ hiện với bạn", xóa tin nhắc và kick người quá hạn."""
-    try:
-        member = await get_live_member(bot, chat_id, bot.id)
-    except Exception as exc:
-        return False, f"Không kiểm tra được quyền của bot trong nhóm ({exc.__class__.__name__}). Hãy thử lại sau."
+    member, error = await _fetch_bot_member(bot, chat_id)
+    if error is not None:
+        return False, f"Không kiểm tra được quyền của bot trong nhóm ({error.__class__.__name__}). Hãy thử lại sau."
     if member.status not in ADMIN_STATUSES:
         return False, (
             "Bot chưa là quản trị viên của nhóm nên chưa gửi được tin \"chỉ hiện với bạn\" và chưa kick được. "
@@ -132,14 +146,14 @@ async def check_join_gate_rights(bot, chat_id: int) -> tuple[bool, str]:
 
 async def check_kick_rights(bot, chat_id: int) -> tuple[bool, str]:
     """Bot có quyền kick không? Không kiểm tra được thì trả True để luồng bình thường tự thử và retry."""
-    try:
-        member = await get_live_member(bot, chat_id, bot.id)
-    except Exception as exc:
-        logger.warning("Không kiểm tra được quyền kick của bot ở nhóm %s: %s", chat_id, exc.__class__.__name__)
+    member, error = await _fetch_bot_member(bot, chat_id)
+    if error is not None:
+        logger.warning("Không kiểm tra được quyền kick của bot ở nhóm %s: %s", chat_id, error.__class__.__name__)
         return True, ""
-    if member.status not in ADMIN_STATUSES:
+    missing = _missing_kick_rights(member)
+    if missing == "not_admin":
         return False, "Bot chưa là quản trị viên của nhóm."
-    if member.status == ChatMemberStatus.ADMINISTRATOR and not getattr(member, "can_restrict_members", False):
+    if missing:
         return False, "Bot thiếu quyền Hạn chế thành viên."
     return True, ""
 
