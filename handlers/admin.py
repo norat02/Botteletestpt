@@ -81,8 +81,15 @@ HELP_TEXT = (
 
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    settings = context.application.bot_data["settings"]
+    user, chat = update.effective_user, update.effective_chat
+    markup = None
+    if chat and chat.type == ChatType.PRIVATE and user and settings.owner_id == user.id:
+        from handlers.menu import main_keyboard
+        markup = main_keyboard()
     await update.effective_message.reply_text(
-        f"Xin chào. Đây là {context.application.bot_data['settings'].bot_name}.\nDùng /help để xem lệnh."
+        f"Xin chào. Đây là {settings.bot_name}.\nDùng /help để xem lệnh.",
+        reply_markup=markup,
     )
 
 
