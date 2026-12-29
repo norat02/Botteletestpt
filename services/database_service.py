@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import re
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from pymongo import ASCENDING, DESCENDING, ReturnDocument, UpdateOne
 
+from services.field_crypto import ENCRYPTED_FIELDS, FieldCrypto, is_encrypted
 from utils.helpers import utc_now
 
 
@@ -21,37 +23,167 @@ _EPISODE_RESET_UNSET = (
 _SCREEN_FIELDS = ("raid_id", "security_restricted", "suspicion")
 
 
+def _encrypt_doc(name: str, doc: dict[str, Any], crypto: FieldCrypto) -> dict[str, Any]:
+    if not doc:
+        return doc
+    result = {**doc}
+    raw_username = doc.get("username")
+    raw_name = doc.get("name")
+    for field, kind in ENCRYPTED_FIELDS[name].items():
+        if "[]." in field:
+            list_field, sub = field.split("[].", 1)
+            items = result.get(list_field)
+            if isinstance(items, list):
+                result[list_field] = [
+                    {**item, sub: crypto.encrypt(name, field, kind, item.get(sub))}
+                    if isinstance(item, dict) and sub in item else item
+                    for item in items
+                ]
+        elif field in result:
+            result[field] = crypto.encrypt(name, field, kind, result[field])
+    if name == "users" and "username" in result and not is_encrypted(raw_username):
+        result["username_hash"] = crypto.username_hash(raw_username)
+    if name == "send_library" and isinstance(raw_name, str) and not is_encrypted(raw_name):
+        result["name_key"] = crypto.library_name_key(raw_name)
+    return result
+
+
+def _decrypt_doc(name: str, doc: dict[str, Any], crypto: FieldCrypto) -> dict[str, Any]:
+    if not doc:
+        return doc
+    result = {**doc}
+    changed = False
+    for field, kind in ENCRYPTED_FIELDS[name].items():
+        if "[]." in field:
+            list_field, sub = field.split("[].", 1)
+            items = result.get(list_field)
+            if isinstance(items, list):
+                new_items = [
+                    {**item, sub: crypto.decrypt(name, field, kind, item.get(sub))}
+                    if isinstance(item, dict) and sub in item else item
+                    for item in items
+                ]
+                if new_items != items:
+                    result[list_field] = new_items
+                    changed = True
+        elif field in result:
+            decrypted = crypto.decrypt(name, field, kind, result[field])
+            if decrypted != result[field]:
+                result[field] = decrypted
+                changed = True
+    return result if changed else doc
+
+
+def _encrypt_update(name: str, update: dict[str, Any], crypto: FieldCrypto) -> dict[str, Any]:
+    update = copy.deepcopy(update)
+    for op in ("$set", "$setOnInsert"):
+        values = update.get(op)
+        if isinstance(values, dict):
+            encrypted = _encrypt_doc(name, values, crypto)
+            values.update(encrypted)
+    push = update.get("$push")
+    if isinstance(push, dict):
+        for field, kind in ENCRYPTED_FIELDS[name].items():
+            if "[]." not in field:
+                continue
+            list_field, sub = field.split("[].", 1)
+            item = push.get(list_field)
+            if isinstance(item, dict) and sub in item:
+                push[list_field] = {**item, sub: crypto.encrypt(name, field, kind, item[sub])}
+    return update
+
+
+class _DecryptingCursor:
+    def __init__(self, cursor, name: str, crypto: FieldCrypto) -> None:
+        self._cursor, self._name, self._crypto = cursor, name, crypto
+
+    def __getattr__(self, item):
+        return getattr(self._cursor, item)
+
+    def sort(self, *args, **kwargs):
+        self._cursor.sort(*args, **kwargs)
+        return self
+
+    def limit(self, *args, **kwargs):
+        self._cursor.limit(*args, **kwargs)
+        return self
+
+    def collation(self, *args, **kwargs):
+        self._cursor.collation(*args, **kwargs)
+        return self
+
+    async def to_list(self, length=None):
+        rows = await self._cursor.to_list(length)
+        return [_decrypt_doc(self._name, row, self._crypto) for row in rows]
+
+
+class _EncryptedCollection:
+    """Bọc collection MongoDB: mã hóa khi ghi, giải mã khi đọc."""
+
+    def __init__(self, collection, name: str, crypto: FieldCrypto) -> None:
+        self._col, self._name, self._crypto = collection, name, crypto
+
+    def __getattr__(self, item):
+        return getattr(self._col, item)
+
+    async def insert_one(self, document, *args, **kwargs):
+        return await self._col.insert_one(_encrypt_doc(self._name, document, self._crypto), *args, **kwargs)
+
+    async def update_one(self, filt, update, *args, **kwargs):
+        return await self._col.update_one(filt, _encrypt_update(self._name, update, self._crypto), *args, **kwargs)
+
+    async def update_many(self, filt, update, *args, **kwargs):
+        return await self._col.update_many(filt, _encrypt_update(self._name, update, self._crypto), *args, **kwargs)
+
+    async def find_one_and_update(self, filt, update, *args, **kwargs):
+        row = await self._col.find_one_and_update(filt, _encrypt_update(self._name, update, self._crypto), *args, **kwargs)
+        return _decrypt_doc(self._name, row, self._crypto) if row else row
+
+    async def find_one_and_delete(self, *args, **kwargs):
+        row = await self._col.find_one_and_delete(*args, **kwargs)
+        return _decrypt_doc(self._name, row, self._crypto) if row else row
+
+    async def find_one(self, *args, **kwargs):
+        row = await self._col.find_one(*args, **kwargs)
+        return _decrypt_doc(self._name, row, self._crypto) if row else row
+
+    def find(self, *args, **kwargs):
+        return _DecryptingCursor(self._col.find(*args, **kwargs), self._name, self._crypto)
+
+    async def aggregate(self, *args, **kwargs):
+        cursor = await self._col.aggregate(*args, **kwargs)
+        return _DecryptingCursor(cursor, self._name, self._crypto)
+
+    async def bulk_write(self, operations, *args, **kwargs):
+        converted = [
+            UpdateOne(op._filter, _encrypt_update(self._name, op._doc, self._crypto), upsert=op._upsert)
+            for op in operations
+        ]
+        return await self._col.bulk_write(converted, *args, **kwargs)
+
+
 class DatabaseService:
     """Group-scoped MongoDB operations used by handlers and the scheduler."""
 
-    def __init__(self, database: Any) -> None:
+    def __init__(self, database: Any, encryption_key: str | None = None) -> None:
         self.db = database
-        self.users = database["users"]
-        self.groups = database["groups"]
-        self.verification = database["verification"]
-        self.warnings = database["warnings"]
-        self.whitelist = database["whitelist"]
-        self.logs = database["moderation_logs"]
-        self.kickban_history = database["kickban_history"]
-        self.group_settings = database["group_settings"]
-        self.kick_recovery = database["kick_recovery"]
-        self.verification_preferences = database["verification_preferences"]
-        self.send_schedules = database["send_schedules"]
-        self.send_dispatches = database["send_dispatches"]
-        self.send_library = database["send_library"]
-        self.report_settings = database["report_settings"]
-        self.member_reports = database["member_reports"]
-        self.global_bans = database["global_bans"]
-        self.raid_state = database["raid_state"]
-        self.spam_strikes = database["spam_strikes"]
-        self.rules_pending = database["rules_pending"]
-        self.cultivation = database["cultivation"]
-        self.bot_config = database["bot_config"]
+        self._crypto = FieldCrypto(encryption_key)
+        names = ("users", "groups", "verification", "warnings", "whitelist", "moderation_logs",
+                 "kickban_history", "group_settings", "kick_recovery", "verification_preferences",
+                 "send_schedules", "send_dispatches", "send_library", "report_settings", "member_reports",
+                 "global_bans", "raid_state", "spam_strikes", "rules_pending", "cultivation", "bot_config")
+        self._raw: dict[str, Any] = {}
+        for name in names:
+            collection = database[name]
+            self._raw[name] = collection
+            attr = "logs" if name == "moderation_logs" else name
+            setattr(self, attr, _EncryptedCollection(collection, name, self._crypto)
+                    if name in ENCRYPTED_FIELDS else collection)
 
     async def ensure_indexes(self) -> None:
         await self.users.create_index([("user_id", ASCENDING)], unique=True)
         await self.users.create_index([("group_ids", ASCENDING)])
-        await self.users.create_index([("username", ASCENDING)], collation=USERNAME_COLLATION)
+        await self.users.create_index([("username_hash", ASCENDING)])
         await self.logs.create_index([("action", ASCENDING), ("timestamp", ASCENDING)])
         await self.kickban_history.create_index([("action", ASCENDING), ("timestamp", ASCENDING)])
         await self.verification.create_index([("group_id", ASCENDING), ("raid_id", ASCENDING)],
@@ -109,6 +241,30 @@ class DatabaseService:
         await self.db.command("ping")
         return True
 
+    async def encrypt_existing_data(self, dry_run: bool = False) -> dict[str, int]:
+        """Mã hóa dữ liệu cũ; chạy lại nhiều lần không mã hóa chồng."""
+        stats: dict[str, int] = {}
+        for name in ENCRYPTED_FIELDS:
+            raw = self._raw[name]
+            changed = 0
+            docs = await raw.find({}).to_list(None)
+            for doc in docs:
+                plain = _decrypt_doc(name, doc, self._crypto)
+                new_doc = _encrypt_doc(name, doc, self._crypto)
+                if name == "users":
+                    new_doc["username_hash"] = self._crypto.username_hash(plain.get("username"))
+                if name == "send_library":
+                    new_doc["name_key"] = self._crypto.library_name_key(plain.get("name") or "")
+                diff = {key: value for key, value in new_doc.items()
+                        if key != "_id" and doc.get(key) != value}
+                if not diff:
+                    continue
+                changed += 1
+                if not dry_run:
+                    await raw.update_one({"_id": doc["_id"]}, {"$set": diff})
+            stats[name] = changed
+        return stats
+
     async def save_user(self, user: Any) -> None:
         now = utc_now()
         await self.users.update_one(
@@ -125,10 +281,16 @@ class DatabaseService:
         name = username.lstrip("@").strip()
         if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{3,31}", name):
             return None
-        # collation strength 2 = không phân biệt hoa thường mà vẫn dùng được index (regex "i" thì quét cả bảng).
-        cursor = self.users.find({"username": name}, {"user_id": 1}).collation(
-            USERNAME_COLLATION).sort("updated_at", DESCENDING).limit(1)
+        cursor = self.users.find(
+            {"username_hash": self._crypto.username_hash(name)}, {"user_id": 1}
+        ).sort("updated_at", DESCENDING).limit(1)
         rows = await cursor.to_list(length=1)
+        if not rows:
+            # Dữ liệu cũ chưa migrate: vẫn tìm theo username chữ rõ như trước.
+            # collation strength 2 = không phân biệt hoa thường mà vẫn dùng được index.
+            cursor = self.users.find({"username": name}, {"user_id": 1}).collation(
+                USERNAME_COLLATION).sort("updated_at", DESCENDING).limit(1)
+            rows = await cursor.to_list(length=1)
         return int(rows[0]["user_id"]) if rows else None
 
     async def add_members(self, group_id: int, users: list[Any]) -> int:
@@ -161,8 +323,10 @@ class DatabaseService:
         )
 
     async def list_groups(self, limit: int = 1000) -> list[dict[str, Any]]:
-        cursor = self.groups.find({}, {"group_id": 1, "group_name": 1}).sort("group_name", ASCENDING).limit(limit)
-        return await cursor.to_list(length=limit)
+        cursor = self.groups.find({}, {"group_id": 1, "group_name": 1}).limit(limit)
+        rows = await cursor.to_list(length=limit)
+        rows.sort(key=lambda row: str(row.get("group_name") or ""))
+        return rows
 
     async def get_group(self, group_id: int) -> dict[str, Any] | None:
         return await self.groups.find_one(
@@ -1067,7 +1231,7 @@ class DatabaseService:
     async def save_library_item(self, *, kind: str, owner_id: int, name: str, data: dict[str, Any]) -> str:
         """Lưu (hoặc cập nhật theo tên) một preset/mẫu. Trả về created, updated hoặc limit."""
         name = " ".join(name.split())[:40]
-        key = name.lower()
+        key = self._crypto.library_name_key(name)
         scope = {"owner_id": int(owner_id), "kind": kind}
         existing = await self.send_library.find_one({**scope, "name_key": key}, {"_id": 1})
         if not existing and await self.send_library.count_documents(scope) >= self.LIBRARY_LIMIT:
@@ -1081,10 +1245,9 @@ class DatabaseService:
         return "updated" if existing else "created"
 
     async def list_library_items(self, kind: str, owner_id: int) -> list[dict[str, Any]]:
-        cursor = self.send_library.find({"owner_id": int(owner_id), "kind": kind}).sort(
-            "name_key", ASCENDING
-        ).limit(self.LIBRARY_LIMIT)
-        return await cursor.to_list(length=self.LIBRARY_LIMIT)
+        rows = await self.send_library.find({"owner_id": int(owner_id), "kind": kind}).to_list(None)
+        rows.sort(key=lambda row: str(row.get("name") or "").lower())
+        return rows[:self.LIBRARY_LIMIT]
 
     async def get_library_item(self, kind: str, owner_id: int, item_id: Any) -> dict[str, Any] | None:
         return await self.send_library.find_one(

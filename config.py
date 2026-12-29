@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import base64
+import binascii
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -41,6 +43,7 @@ class Settings:
     suspicion_enabled: bool = True         # gắn cờ tài khoản đáng ngờ khi vào nhóm
     telegram_api_id: int = 0               # MTProto (my.telegram.org): cần để đọc đủ danh sách thành viên
     telegram_api_hash: str = ""
+    data_encryption_key: str = ""
 
     def group_defaults(self) -> dict:
         return {"verification_enabled": self.verification_enabled,
@@ -98,6 +101,16 @@ def load_settings(env_file: str | Path | None = ".env") -> Settings:
     if owner_id is not None and owner_id <= 0:
         raise ConfigurationError("OWNER_ID phải là Telegram user ID dương.")
 
+    encryption_key = os.getenv("DATA_ENCRYPTION_KEY", "").strip()
+    if not encryption_key:
+        raise ConfigurationError("Thiếu DATA_ENCRYPTION_KEY (32 byte, mã base64).")
+    try:
+        decoded_key = base64.b64decode(encryption_key, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise ConfigurationError("DATA_ENCRYPTION_KEY không hợp lệ: cần 32 byte mã base64.") from exc
+    if len(decoded_key) != 32:
+        raise ConfigurationError("DATA_ENCRYPTION_KEY không hợp lệ: cần 32 byte mã base64.")
+
     webhook_url = os.getenv("WEBHOOK_URL", "").strip() or None
     webhook_secret = os.getenv("WEBHOOK_SECRET", "").strip() or None
     raw_webhook_path = os.getenv("WEBHOOK_PATH", "telegram/webhook").strip()
@@ -154,4 +167,5 @@ def load_settings(env_file: str | Path | None = ".env") -> Settings:
         suspicion_enabled=_boolean("SUSPICION_ENABLED", True),
         telegram_api_id=_integer("TELEGRAM_API_ID", 0, 0, 2**31 - 1),
         telegram_api_hash=os.getenv("TELEGRAM_API_HASH", "").strip(),
+        data_encryption_key=encryption_key,
     )

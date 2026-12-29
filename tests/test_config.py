@@ -3,9 +3,14 @@ import pytest
 from config import ConfigurationError, build_webhook_url, load_settings
 
 
+TEST_KEY = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
+
+
 def configure(monkeypatch, **values):
-    for key in ("BOT_TOKEN", "MONGODB_URI", "WEBHOOK_URL", "WEBHOOK_SECRET", "OWNER_ID"):
+    for key in ("BOT_TOKEN", "MONGODB_URI", "WEBHOOK_URL", "WEBHOOK_SECRET", "OWNER_ID",
+                "DATA_ENCRYPTION_KEY"):
         monkeypatch.delenv(key, raising=False)
+    values.setdefault("DATA_ENCRYPTION_KEY", TEST_KEY)
     for key, value in values.items():
         monkeypatch.setenv(key, value)
 
@@ -48,6 +53,21 @@ def test_missing_secrets_are_reported_without_echoing_them(monkeypatch):
         load_settings(env_file=None)
     assert "BOT_TOKEN" in str(error.value)
     assert "MONGODB_URI" in str(error.value)
+
+
+def test_encryption_key_is_required_and_validated(monkeypatch):
+    configure(monkeypatch, BOT_TOKEN="token-test", MONGODB_URI="mongodb://localhost",
+              DATA_ENCRYPTION_KEY="")
+    with pytest.raises(ConfigurationError, match="DATA_ENCRYPTION_KEY"):
+        load_settings(env_file=None)
+    configure(monkeypatch, BOT_TOKEN="token-test", MONGODB_URI="mongodb://localhost",
+              DATA_ENCRYPTION_KEY="not-base64")
+    with pytest.raises(ConfigurationError, match="DATA_ENCRYPTION_KEY"):
+        load_settings(env_file=None)
+    configure(monkeypatch, BOT_TOKEN="token-test", MONGODB_URI="mongodb://localhost",
+              DATA_ENCRYPTION_KEY="AAAA")
+    with pytest.raises(ConfigurationError, match="32 byte"):
+        load_settings(env_file=None)
 
 
 def test_webhook_requires_https_and_secret(monkeypatch):

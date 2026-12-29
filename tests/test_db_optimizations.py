@@ -14,7 +14,7 @@ def make_service():
             collections[name] = MagicMock()
             return collections[name]
 
-    return DatabaseService(FakeDb()), collections
+    return DatabaseService(FakeDb(), "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="), collections
 
 
 @pytest.mark.asyncio

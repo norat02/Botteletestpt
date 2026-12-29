@@ -48,7 +48,9 @@ async def test_member_report_creates_record_notifies_owner_and_cleans_up_command
         await harness.command("/tocao quảng cáo lừa đảo", reply_to=REPLY)
         report = only_report(harness)
         assert report["status"] == "open" and report["target_id"] == 66 and report["reporter_id"] == 42
-        assert report["reason"] == "quảng cáo lừa đảo" and "spam" in report["snippet"]
+        plain = await harness.db.get_member_report(report["_id"])
+        assert report["reason"].startswith("v1:") and "quảng cáo" not in report["reason"]
+        assert plain["reason"] == "quảng cáo lừa đảo" and "spam" in plain["snippet"]
         assert report["message_link"].startswith("https://t.me/c/") and report["message_link"].endswith("/321")
         assert len(cards(harness)) == 1
         card = cards(harness)[0]
@@ -142,7 +144,7 @@ async def test_warn_button_warns_resolves_and_cannot_be_pressed_twice():
         report_id = await report_and_get_id(harness)
         await harness.callback(f"tocao:warn:{report_id}", chat_type="private", chat_id=OWNER_ID)
         assert harness.mongo["warnings"].find_one({"group_id": -1001, "user_id": 66})["warning_count"] == 1
-        report = only_report(harness)
+        report = await harness.db.get_member_report(only_report(harness)["_id"])
         assert report["status"] == "resolved" and report["action"] == "warn" and "1/3" in report["result"]
         edited = harness.telegram.sent("editMessageText")[-1]
         assert "ĐÃ XỬ LÝ" in edited["text"] and "reply_markup" not in edited   # bỏ nút
@@ -163,7 +165,8 @@ async def test_warning_at_the_limit_kicks_the_member():
         await harness.callback(f"tocao:warn:{report_id}", chat_type="private", chat_id=OWNER_ID)
         names = [c[0] for c in harness.telegram.calls]
         assert "banChatMember" in names and "unbanChatMember" in names   # kick = ban rồi unban
-        assert "kick" in only_report(harness)["result"]
+        report = await harness.db.get_member_report(only_report(harness)["_id"])
+        assert "kick" in report["result"]
     finally:
         await harness.app.shutdown()
 
@@ -184,7 +187,8 @@ async def test_kick_and_ban_ask_for_confirmation_first():
 
         await harness.callback(f"tocao:ban:{report_id}", chat_type="private", chat_id=OWNER_ID)
         assert harness.telegram.sent("banChatMember")[0]["user_id"] == 66
-        assert only_report(harness)["result"] == "đã ban"
+        report = await harness.db.get_member_report(only_report(harness)["_id"])
+        assert report["result"] == "đã ban"
         assert harness.mongo["moderation_logs"].find_one({"action": "ban", "target_user_id": 66})
     finally:
         await harness.app.shutdown()

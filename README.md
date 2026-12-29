@@ -31,7 +31,7 @@ Cần Python 3.11 trở lên, MongoDB Atlas và một bot Telegram được tạ
 
 ## Cấu hình môi trường
 
-Sao chép `.env.example` thành `.env` khi chạy cục bộ. Điền `BOT_TOKEN`, `MONGODB_URI` và `OWNER_ID` (Telegram user ID của chủ bot). Nếu để trống `OWNER_ID`, mọi lệnh quản trị và `/sendto` đều bị từ chối. Không chia sẻ tệp `.env`.
+Sao chép `.env.example` thành `.env` khi chạy cục bộ. Điền `BOT_TOKEN`, `MONGODB_URI`, `DATA_ENCRYPTION_KEY` (32 byte, mã base64; thiếu hoặc sai bot sẽ dừng) và `OWNER_ID` (Telegram user ID của chủ bot). Nếu để trống `OWNER_ID`, mọi lệnh quản trị và `/sendto` đều bị từ chối. Không chia sẻ tệp `.env`.
 
 Các giá trị chính:
 
@@ -77,7 +77,7 @@ Tài liệu đó không xác nhận HTTPS cho custom subdomain hay khả năng n
 2. Đưa source lên repository GitHub. Nếu panel có tích hợp GitHub, clone/pull repository; nếu không, tải source qua SFTP hoặc File Manager.
 3. Cài `requirements.txt` bằng Startup additional packages hoặc lệnh khởi động phù hợp.
 4. Trong Startup command đặt `python bot.py` (hoặc `python3 bot.py` theo image).
-5. Trong Server Configuration khai báo `BOT_TOKEN`, `MONGODB_URI`, `MONGODB_DATABASE`, `OWNER_ID`, `PORT`, `WEBHOOK_URL` và `WEBHOOK_SECRET` khi cần.
+5. Trong Server Configuration khai báo `BOT_TOKEN`, `MONGODB_URI`, `MONGODB_DATABASE`, `DATA_ENCRYPTION_KEY`, `OWNER_ID`, `PORT`, `WEBHOOK_URL` và `WEBHOOK_SECRET` khi cần.
 6. Dùng port hiển thị trong **Console → Server info → Address** làm `PORT`. Để webhook hoạt động, port ứng dụng và public HTTPS URL phải được ánh xạ tương ứng.
 7. Theo dõi log startup và truy cập `/healthz` nếu hosting cho phép gọi endpoint HTTP.
 

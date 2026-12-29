@@ -70,20 +70,23 @@ class AsyncDatabase:
         return self.cache.setdefault(name, AsyncCollection(self.database[name]))
 
 
+TEST_ENCRYPTION_KEY = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
+
+
 def make_service(name="adapter_test"):
     """Mặc định dùng mongomock; đặt REAL_MONGO_URI để chạy cùng bộ test trên MongoDB thật (database bị xóa trước)."""
     uri = os.getenv("REAL_MONGO_URI")
     if not uri:
         mongo = mongomock.MongoClient(tz_aware=True)[name]
-        return DatabaseService(AsyncDatabase(mongo)), mongo
+        return DatabaseService(AsyncDatabase(mongo), TEST_ENCRYPTION_KEY), mongo
     name = f"showbot_test_{name}"
     sync = MongoClient(uri, tz_aware=True)
     sync.drop_database(name)
 
     async def create_indexes():
         async with AsyncMongoClient(uri, tz_aware=True) as client:
-            await DatabaseService(client[name]).ensure_indexes()
+            await DatabaseService(client[name], TEST_ENCRYPTION_KEY).ensure_indexes()
 
     with ThreadPoolExecutor(1) as pool:
         pool.submit(asyncio.run, create_indexes()).result()
-    return DatabaseService(AsyncMongoClient(uri, tz_aware=True)[name]), sync[name]
+    return DatabaseService(AsyncMongoClient(uri, tz_aware=True)[name], TEST_ENCRYPTION_KEY), sync[name]

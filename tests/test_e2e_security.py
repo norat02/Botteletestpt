@@ -327,7 +327,9 @@ async def test_gban_needs_confirmation_then_bans_where_possible_and_reports(harn
     bans = harness.telegram.sent("banChatMember")
     assert [(int(b["chat_id"]), int(b["user_id"])) for b in bans] == [(-1001, 66)]
     entry = harness.mongo["global_bans"].find_one({"user_id": 66})
-    assert entry["reason"] == "quảng cáo lừa đảo" and entry["applied_groups"] == [-1001] and entry["banned_by"] == OWNER_ID
+    assert entry["reason"].startswith("v1:") and entry["applied_groups"] == [-1001] and entry["banned_by"] == OWNER_ID
+    plain = await harness.db.get_global_ban(66)
+    assert plain["reason"] == "quảng cáo lừa đảo"
     report = harness.telegram.sent("editMessageText")[-1]["text"]
     assert "Ban thành công ở 1 nhóm" in report
     assert "Nhóm B: bot thiếu quyền ban" in report and "Nhóm C: quản trị viên" in report

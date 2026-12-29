@@ -6,6 +6,8 @@ import pytest
 
 from services.database_service import DatabaseService
 
+KEY = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
+
 
 class FakeCollection:
     def __init__(self, existing=None, modified_count=1):
@@ -80,7 +82,7 @@ class FakeDatabase:
 @pytest.mark.asyncio
 async def test_reminder_scheduler_indexes_cover_due_time_and_group_user_preference():
     database = FakeDatabase()
-    service = DatabaseService(database)
+    service = DatabaseService(database, KEY)
 
     await service.ensure_indexes()
 
@@ -98,7 +100,7 @@ async def test_reminder_scheduler_indexes_cover_due_time_and_group_user_preferen
 @pytest.mark.asyncio
 async def test_verify_query_is_scoped_to_group_user_and_original_deadline():
     database = FakeDatabase()
-    service = DatabaseService(database)
+    service = DatabaseService(database, KEY)
     sent_at = datetime.now(timezone.utc)
     assert await service.verify_member(-1001, 42, "photo", sent_at)
     query = database.collections["verification"].last_filter
@@ -117,7 +119,7 @@ async def test_verify_query_is_scoped_to_group_user_and_original_deadline():
 async def test_unchanged_database_record_does_not_claim_verification():
     database = FakeDatabase()
     database.collections["verification"] = FakeCollection(modified_count=0)
-    service = DatabaseService(database)
+    service = DatabaseService(database, KEY)
     assert not await service.verify_member(5, 9, "video", datetime.now(timezone.utc))
 
 
@@ -125,7 +127,7 @@ async def test_unchanged_database_record_does_not_claim_verification():
 async def test_finish_expiration_reports_if_fencing_claim_was_lost():
     database = FakeDatabase()
     database.collections["verification"] = FakeCollection(modified_count=0)
-    service = DatabaseService(database)
+    service = DatabaseService(database, KEY)
 
     assert not await service.finish_expiration(-100, 9, "stale-worker", "completed")
     assert database.collections["verification"].last_filter["claimed_by"] == "stale-worker"
@@ -138,7 +140,7 @@ async def test_ambiguous_verification_write_reconciles_by_message_id():
         existing={"verification_status": "verified", "verification_message_id": 501},
         modified_count=0,
     )
-    service = DatabaseService(database)
+    service = DatabaseService(database, KEY)
 
     changed = await service.verify_member(
         5, 9, "photo", datetime.now(timezone.utc), message_id=501
@@ -156,7 +158,7 @@ async def test_duplicate_join_with_pending_prompt_requests_delivery_recovery():
     }
     database = FakeDatabase()
     database.collections["verification"] = FakeCollection(existing=existing)
-    service = DatabaseService(database)
+    service = DatabaseService(database, KEY)
 
     record, needs_prompt = await service.add_member_for_verification(
         user=SimpleNamespace(id=9, username=None, first_name="Test"),
@@ -171,7 +173,7 @@ async def test_duplicate_join_with_pending_prompt_requests_delivery_recovery():
 @pytest.mark.asyncio
 async def test_event_id_log_uses_idempotent_upsert():
     database = FakeDatabase()
-    service = DatabaseService(database)
+    service = DatabaseService(database, KEY)
 
     await service.log_action(
         group_id=-100, moderator_id=None, target_user_id=9,
@@ -190,7 +192,7 @@ async def test_duplicate_pending_join_keeps_original_deadline():
                "kick_status": "pending", "join_message_id": 77, "deadline": deadline}
     database = FakeDatabase()
     database.collections["verification"] = FakeCollection(existing=pending)
-    service = DatabaseService(database)
+    service = DatabaseService(database, KEY)
     user = SimpleNamespace(id=9, username="test", first_name="Test")
     chat = SimpleNamespace(id=-100, title="group")
     record, created = await service.add_member_for_verification(
@@ -209,7 +211,7 @@ async def test_new_verification_episode_resets_old_private_reminder_state():
     }
     database = FakeDatabase()
     collection = database.collections["verification"] = FakeCollection(existing=existing)
-    service = DatabaseService(database)
+    service = DatabaseService(database, KEY)
 
     _, created = await service.add_member_for_verification(
         user=SimpleNamespace(id=9, username=None, first_name="Test"),
@@ -234,7 +236,7 @@ async def test_new_verification_episode_clears_old_kick_state(old_phase):
     }
     database = FakeDatabase()
     collection = database.collections["verification"] = FakeCollection(existing=existing)
-    service = DatabaseService(database)
+    service = DatabaseService(database, KEY)
 
     _, created = await service.add_member_for_verification(
         user=SimpleNamespace(id=9, username=None, first_name="Test"),
@@ -254,7 +256,7 @@ async def test_due_verification_reminder_claim_is_deadline_scoped_and_leased():
     database = FakeDatabase()
     collection = database.collections["verification"] = FakeCollection()
     collection.find_one_and_update = AsyncMock(return_value={"group_id": -100, "user_id": 9})
-    service = DatabaseService(database)
+    service = DatabaseService(database, KEY)
 
     result = await service.claim_due_verification_reminder("worker")
 
@@ -275,7 +277,7 @@ async def test_due_verification_reminder_claim_is_deadline_scoped_and_leased():
 async def test_reminder_finish_is_conditional_on_current_claim():
     database = FakeDatabase()
     collection = database.collections["verification"] = FakeCollection()
-    service = DatabaseService(database)
+    service = DatabaseService(database, KEY)
 
     assert await service.finish_verification_reminder(-100, 9, "worker", "sent")
 
@@ -290,7 +292,7 @@ async def test_reminder_finish_is_conditional_on_current_claim():
 async def test_reminder_preference_defaults_to_ten_and_is_scoped_to_group_user():
     database = FakeDatabase()
     prefs = database.collections["verification_preferences"] = FakeCollection()
-    service = DatabaseService(database)
+    service = DatabaseService(database, KEY)
 
     assert await service.get_verification_reminder_minutes(-100, 9) == 10
     assert prefs.last_find_filter == {"group_id": -100, "user_id": 9}
@@ -307,7 +309,7 @@ async def test_set_reminder_preference_updates_active_deadline_time():
         existing={"deadline": deadline}
     )
     verification.update_one = AsyncMock(return_value=SimpleNamespace(modified_count=1))
-    service = DatabaseService(database)
+    service = DatabaseService(database, KEY)
 
     assert await service.set_verification_reminder_minutes(-100, 9, 15) == 15
 
@@ -320,7 +322,7 @@ async def test_set_reminder_preference_updates_active_deadline_time():
 
 @pytest.mark.asyncio
 async def test_set_reminder_preference_rejects_values_outside_one_to_sixty():
-    service = DatabaseService(FakeDatabase())
+    service = DatabaseService(FakeDatabase(), KEY)
 
     with pytest.raises(ValueError, match="1 đến 60"):
         await service.set_verification_reminder_minutes(-100, 9, 61)
@@ -338,7 +340,7 @@ async def test_same_preference_repairs_missing_reminder_at_without_clearing_sent
         existing={"deadline": deadline, "reminder_minutes": 15}
     )
     verification.update_one = AsyncMock(return_value=SimpleNamespace(modified_count=1))
-    service = DatabaseService(database)
+    service = DatabaseService(database, KEY)
 
     assert await service.set_verification_reminder_minutes(-100, 9, 15) == 15
 
@@ -356,7 +358,7 @@ async def test_legacy_reminder_backfill_is_bounded_to_maximum_preference_window(
         "verification_status": "pending",
     })
     verification.find_one_and_update = AsyncMock(return_value=None)
-    service = DatabaseService(database)
+    service = DatabaseService(database, KEY)
 
     await service.claim_due_verification_reminder("worker")
 
@@ -375,7 +377,7 @@ async def test_manual_kick_creation_is_idempotent_and_phase_is_lease_scoped():
         existing={"request_id": "kick:99", "status": "processing"}
     )
     recovery.update_one = AsyncMock(return_value=SimpleNamespace(upserted_id="new-record", modified_count=1))
-    service = DatabaseService(database)
+    service = DatabaseService(database, KEY)
 
     record, created = await service.start_manual_kick("kick:99", -100, 77)
     assert record["request_id"] == "kick:99"
@@ -394,7 +396,7 @@ async def test_manual_kick_creation_is_idempotent_and_phase_is_lease_scoped():
 @pytest.mark.asyncio
 async def test_kickban_history_upserts_stable_event_before_cleanup():
     database = FakeDatabase()
-    service = DatabaseService(database)
+    service = DatabaseService(database, KEY)
     now = datetime.now(timezone.utc)
 
     await service.enqueue_kickban_history(
@@ -407,7 +409,8 @@ async def test_kickban_history_upserts_stable_event_before_cleanup():
     assert history.last_filter == {"event_id": "manual-kick:k1"}
     saved = history.last_update["$setOnInsert"]
     assert saved["group_id"] == -100 and saved["user_id"] == 9
-    assert saved["action"] == "kick" and saved["reason"] == "quá hạn"
+    assert saved["action"] == "kick" and saved["reason"].startswith("v1:")
+    assert service._crypto.decrypt("kickban_history", "reason", "text", saved["reason"]) == "quá hạn"
     assert saved["cleanup_ready"] is False
     assert saved["event_id"] == "manual-kick:k1"
 
@@ -415,7 +418,7 @@ async def test_kickban_history_upserts_stable_event_before_cleanup():
 @pytest.mark.asyncio
 async def test_purge_is_group_scoped_and_does_not_delete_newer_operational_state():
     database = FakeDatabase()
-    service = DatabaseService(database)
+    service = DatabaseService(database, KEY)
     cutoff = datetime.now(timezone.utc)
 
     await service.purge_member_operational_data(-100, 9, cutoff)
@@ -436,7 +439,7 @@ async def test_list_kickban_history_is_group_scoped_and_bounded():
     database = FakeDatabase()
     history = database.collections["kickban_history"] = FakeCollection()
     history.find_results = [{"user_id": i} for i in range(60)]
-    service = DatabaseService(database)
+    service = DatabaseService(database, KEY)
 
     result = await service.list_kickban_history(-100, 200)
 

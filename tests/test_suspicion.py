@@ -182,6 +182,7 @@ def _env(monkeypatch, **values):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("BOT_TOKEN", "123456:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghi")
     monkeypatch.setenv("MONGODB_URI", "mongodb://x")
+    monkeypatch.setenv("DATA_ENCRYPTION_KEY", "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=")
     for key, value in values.items():
         monkeypatch.setenv(key, value)
 

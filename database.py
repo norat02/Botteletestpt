@@ -21,7 +21,7 @@ async def create_database(settings: Settings) -> tuple[AsyncMongoClient, Databas
     try:
         await client.admin.command("ping")
         db = client[settings.mongodb_database]
-        service = DatabaseService(db)
+        service = DatabaseService(db, settings.data_encryption_key)
         await service.ensure_indexes()
         return client, service
     except BaseException:

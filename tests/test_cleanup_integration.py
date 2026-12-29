@@ -47,7 +47,7 @@ async def test_kickban_cleanup_uses_mongo_query_semantics_and_preserves_unrelate
     client = mongomock.MongoClient(tz_aware=True)
     mongo = client["check_showbot_cleanup_test"]
     database = AsyncDatabaseAdapter(mongo)
-    service = DatabaseService(database)
+    service = DatabaseService(database, "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=")
 
     group_id, user_id = -100123, 456
     cutoff = datetime(2026, 12, 11, 10, 0, tzinfo=timezone.utc)
@@ -127,7 +127,8 @@ async def test_kickban_cleanup_uses_mongo_query_semantics_and_preserves_unrelate
     # The minimal history remains and records that cleanup reached its terminal state.
     history = mongo["kickban_history"].find_one({"event_id": event_id})
     assert history["action"] == "kick"
-    assert history["reason"] == "Đủ ngưỡng cảnh cáo"
+    assert history["reason"].startswith("v1:")
+    assert service._crypto.decrypt("kickban_history", "reason", "text", history["reason"]) == "Đủ ngưỡng cảnh cáo"
     assert history["cleanup_ready"] is True
     assert history["cleanup_status"] == "completed"
     assert "cleanup_completed_at" in history
@@ -143,7 +144,7 @@ async def test_kickban_cleanup_uses_mongo_query_semantics_and_preserves_unrelate
 async def test_moderator_updates_are_atomic_idempotent_and_group_scoped():
     client = mongomock.MongoClient(tz_aware=True)
     mongo = client["check_showbot_moderator_test"]
-    service = DatabaseService(AsyncDatabaseAdapter(mongo))
+    service = DatabaseService(AsyncDatabaseAdapter(mongo), "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=")
 
     await service.change_moderator(-1001, 41, add=True)
     await service.change_moderator(-1001, 41, add=True)

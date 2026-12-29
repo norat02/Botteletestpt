@@ -53,7 +53,7 @@ class AsyncDatabase:
 
 def make_service():
     mongo = mongomock.MongoClient(tz_aware=True)["sendto_db_test"]
-    return DatabaseService(AsyncDatabase(mongo)), mongo
+    return DatabaseService(AsyncDatabase(mongo), "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="), mongo
 
 
 RUN_AT = datetime.now(timezone.utc) + timedelta(hours=1)

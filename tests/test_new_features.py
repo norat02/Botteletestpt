@@ -39,7 +39,7 @@ async def test_welcome_custom_text_has_new_member_name():
     await h.command("/loichao Xin chào {name}!", user_id=OWNER)
     await h.join(user_id=42, name="Tester")
     assert any("Xin chào Tester!" in p["text"] for p in h.telegram.sent())
-    assert h.mongo["group_settings"].find_one({"group_id": GROUP})["welcome_text"] == "Xin chào {name}!"
+    assert h.mongo["group_settings"].find_one({"group_id": GROUP})["welcome_text"].startswith("v1:")
 
 
 @pytest.mark.asyncio

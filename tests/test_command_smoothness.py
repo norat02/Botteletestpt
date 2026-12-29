@@ -80,7 +80,8 @@ async def test_ban_by_username_is_case_insensitive(command):
         await with_known_user(harness)
         await harness.command(command, user_id=OWNER_ID)
         assert harness.telegram.sent("banChatMember")[0]["user_id"] == 66
-        assert harness.mongo["moderation_logs"].find_one({"action": "ban", "target_user_id": 66})["reason"] == "quảng cáo"
+        stored = harness.mongo["moderation_logs"].find_one({"action": "ban", "target_user_id": 66})["reason"]
+        assert stored.startswith("v1:") and "quảng cáo" not in stored
     finally:
         await harness.app.shutdown()
 

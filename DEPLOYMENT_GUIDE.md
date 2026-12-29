@@ -11,6 +11,7 @@ Không đưa các giá trị sau vào GitHub hoặc log:
 - `BOT_TOKEN`
 - `MONGODB_URI`
 - `OWNER_ID` nếu coi đây là thông tin vận hành riêng tư
+- `DATA_ENCRYPTION_KEY`
 - `WEBHOOK_SECRET`
 
 ## 2. Cấu hình `.env`
@@ -28,6 +29,7 @@ Cấu hình tối thiểu:
 BOT_TOKEN=123456:replace-with-real-token
 MONGODB_URI=mongodb+srv://user:password@cluster.example.mongodb.net/?retryWrites=true&w=majority
 MONGODB_DATABASE=check_showbot
+DATA_ENCRYPTION_KEY=
 OWNER_ID=123456789
 VERIFICATION_ENABLED=true
 VERIFICATION_HOURS=24
@@ -40,6 +42,8 @@ LOG_LEVEL=INFO
 ```
 
 `OWNER_ID` là Telegram user ID dạng số của chủ bot. Nếu để trống, các lệnh quản trị và `/sendto` bị từ chối.
+
+`DATA_ENCRYPTION_KEY` là 32 byte mã base64, dùng để mã hóa dữ liệu cá nhân trong MongoDB. Thiếu hoặc sai thì bot dừng ngay. Với dữ liệu cũ, backup database rồi chạy `python scripts/migrate_field_encryption.py --dry-run`, sau đó chạy lại với `--yes`.
 
 Có thể dùng polling bằng cách để `WEBHOOK_URL` trống. Chỉ dùng webhook khi đã có HTTPS public ổn định, secret dài 32–256 ký tự chỉ gồm chữ, số, `_` hoặc `-`, và `PORT` được ánh xạ đúng.
 
