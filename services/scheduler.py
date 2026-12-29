@@ -177,6 +177,11 @@ async def process_claimed_expiration(bot, db, settings, record: dict, worker_id:
         await db.set_kick_phase(group_id, user_id, worker_id, "unban_pending")
         await bot.unban_chat_member(chat_id=group_id, user_id=user_id, only_if_banned=True)
         await _finish_expiration_action(db, record, worker_id, "kick", "Không xác minh trước deadline")
+        if record.get("prompt_message_id"):
+            try:
+                await bot.delete_message(group_id, record["prompt_message_id"])
+            except Exception:
+                logger.info("Không xóa được tin nhắc xác minh trong nhóm %s", group_id)
     except Exception as exc:
         logger.exception("Xử lý deadline thất bại cho group=%s user=%s", group_id, user_id)
         try:

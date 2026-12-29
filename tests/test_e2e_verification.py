@@ -15,11 +15,14 @@ async def test_new_member_gets_verification_prompt_and_photo_verifies(caplog):
         assert record and record["verification_status"] == "pending"
         prompts = harness.telegram.sent("sendMessage")
         assert prompts and "YÊU CẦU XÁC MINH" in prompts[0]["text"]
+        assert prompts[0]["ephemeral_message_parameters"]["receiver_user_id"] == 42
 
         await harness.photo()
         record = harness.mongo["verification"].find_one({"user_id": 42, "group_id": -1001})
         assert record["verification_status"] == "verified"
-        assert "đã xác minh thành công" in harness.telegram.sent("sendMessage")[-1]["text"]
+        success = harness.telegram.sent("sendMessage")[-1]
+        assert "đã xác minh thành công" in success["text"]
+        assert success["ephemeral_message_parameters"]["receiver_user_id"] == 42
     finally:
         await harness.app.shutdown()
     assert not [r for r in caplog.records if r.levelno >= logging.ERROR], [r.getMessage() for r in caplog.records]
@@ -42,17 +45,15 @@ async def fresh():
 
 
 @pytest.mark.asyncio
-async def test_prompt_is_still_sent_when_the_join_message_was_deleted_by_another_bot():
+async def test_verification_prompt_is_only_visible_to_the_new_member():
     harness = await fresh()
     try:
-        # Bot dọn dẹp khác đã xóa tin "vào nhóm" nên reply tới nó bị Telegram từ chối.
-        harness.telegram.reject = lambda name, params: (
-            BadRequest("Message to be replied not found")
-            if name == "sendMessage" and ("reply_parameters" in params or "reply_to_message_id" in params) else None)
         await harness.join()
         attempts = prompts(harness)
-        assert len(attempts) == 2                     # lần reply bị từ chối rồi gửi lại như tin thường
-        assert "reply_parameters" in attempts[0] and "reply_parameters" not in attempts[1]
+        assert len(attempts) == 1
+        assert attempts[0]["ephemeral_message_parameters"]["receiver_user_id"] == 42
+        assert int(attempts[0]["chat_id"]) == -1001
+        assert "reply_parameters" not in attempts[0]
         assert record(harness)["verification_prompt_status"] == "sent"
     finally:
         await harness.app.shutdown()
@@ -134,6 +135,7 @@ async def test_photo_sent_as_file_gets_one_hint_then_real_photo_still_verifies()
         await harness.document("image/png")
         hints = [p for p in harness.telegram.sent("sendMessage") if "không được tính" in p["text"]]
         assert len(hints) == 1
+        assert hints[0]["ephemeral_message_parameters"]["receiver_user_id"] == 42
         await harness.document("image/png")                  # trong thời gian chờ: không nhắc lại
         assert len([p for p in harness.telegram.sent("sendMessage") if "không được tính" in p["text"]]) == 1
         assert record(harness)["verification_status"] == "pending"
@@ -162,6 +164,83 @@ async def test_disabled_group_does_not_prompt_and_diagnosis_explains_why():
         harness.mongo["group_settings"].insert_one({"group_id": -1001, "verification_enabled": False})
         await harness.join()
         assert not prompts(harness) and record(harness) is None
+    finally:
+        await harness.app.shutdown()
+
+
+def group_reminders(harness):
+    return [p for p in harness.telegram.sent("sendMessage")
+            if int(p["chat_id"]) == -1001 and "verif:show:42" in str(p.get("reply_markup", ""))]
+
+
+@pytest.mark.asyncio
+async def test_new_member_also_gets_short_group_reminder_with_reopen_button():
+    harness = await fresh()
+    try:
+        await harness.join()
+        reminders = group_reminders(harness)
+        assert len(reminders) == 1
+        assert "verif:show:42" in str(reminders[0].get("reply_markup", ""))
+        assert "ephemeral_message_parameters" not in reminders[0]
+        assert record(harness)["prompt_message_id"] is not None
+    finally:
+        await harness.app.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_reopen_button_only_works_for_that_member_and_resends_only_to_them():
+    harness = await fresh()
+    try:
+        await harness.join()
+        harness.telegram.calls.clear()
+        await harness.callback("verif:show:42", user_id=77)
+        assert not harness.telegram.sent("sendMessage")
+        assert "người khác" in harness.telegram.sent("answerCallbackQuery")[-1]["text"]
+
+        harness.telegram.calls.clear()
+        await harness.callback("verif:show:42", user_id=42)
+        [resent] = harness.telegram.sent("sendMessage")
+        assert resent["ephemeral_message_parameters"]["receiver_user_id"] == 42
+        assert resent["ephemeral_message_parameters"]["callback_query_id"]
+        assert "YÊU CẦU XÁC MINH" in resent["text"]
+    finally:
+        await harness.app.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_reopen_button_after_verification_is_refused():
+    harness = await fresh()
+    try:
+        await harness.join()
+        reminder_id = record(harness)["prompt_message_id"]
+        await harness.photo()
+        deleted = [int(d["message_id"]) for d in harness.telegram.sent("deleteMessage")]
+        assert reminder_id in deleted
+        harness.telegram.calls.clear()
+        await harness.callback("verif:show:42", user_id=42)
+        assert not harness.telegram.sent("sendMessage")
+        assert "không còn yêu cầu" in harness.telegram.sent("answerCallbackQuery")[-1]["text"]
+    finally:
+        await harness.app.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_group_reminder_is_still_sent_when_private_prompt_fails():
+    from telegram.error import BadRequest
+
+    harness = await fresh()
+
+    def reject_ephemeral(name, params):
+        if name == "sendMessage" and "ephemeral_message_parameters" in params:
+            return BadRequest("ephemeral messages not supported here")
+        return None
+
+    try:
+        harness.telegram.reject = reject_ephemeral
+        await harness.join()
+        assert group_reminders(harness)
+        assert record(harness)["prompt_message_id"] is not None
+        assert record(harness)["verification_prompt_status"] == "pending"  # không đánh dấu đã gửi
     finally:
         await harness.app.shutdown()
 

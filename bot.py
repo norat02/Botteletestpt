@@ -14,7 +14,7 @@ from telegram.request import HTTPXRequest
 
 from config import ConfigurationError, Settings, build_webhook_url, load_settings
 from database import create_database
-from handlers import (admin, moderation, private_send,
+from handlers import (admin, menu, moderation, private_send,
                       settings as group_settings_handlers, statistics, verification,
                       verification_menu)
 from handlers import antispam, member_reports, reports, send_library
@@ -50,6 +50,7 @@ OWNER_MENU_COMMANDS = [
     BotCommand("userinfo", "Xem thông tin thành viên"),
     BotCommand("sendto", "Gửi nội dung đến nhóm đã chọn"),
     BotCommand("cancel_sendto", "Hủy phiên gửi nội dung"),
+    BotCommand("menu", "Mở bảng menu thao tác"),
     BotCommand("schedule_sendto", "Hẹn giờ gửi nội dung"),
     BotCommand("cancel_scheduled_sendto", "Hủy bản nháp hẹn giờ"),
     BotCommand("scheduled_sendto", "Xem và hủy lịch hẹn gửi"),
@@ -115,6 +116,8 @@ def register_handlers(application: Application) -> None:
     application.add_handler(CommandHandler("status", admin.status))
     application.add_handler(CommandHandler("info", admin.info))
     application.add_handler(CommandHandler("userinfo", admin.userinfo))
+    application.add_handler(CommandHandler("menu", menu.menu_command))
+    application.add_handler(menu.text_handler())
     application.add_handler(CommandHandler("sendto", private_send.send_to))
     application.add_handler(CommandHandler("cancel_sendto", private_send.cancel_send_to))
     application.add_handler(CommandHandler("schedule_sendto", private_send.schedule_send_to))
@@ -184,6 +187,9 @@ def register_handlers(application: Application) -> None:
         moderation.track_chat_member_ban, chat_member_types=ChatMemberHandler.CHAT_MEMBER,
     ))
 
+    application.add_handler(CallbackQueryHandler(
+        verification.show_prompt_callback, pattern=verification.PROMPT_CALLBACK_PATTERN,
+    ))
     application.add_handler(CommandHandler("verification", verification_menu.verification_menu))
     application.add_handler(CallbackQueryHandler(
         verification_menu.menu_callback, pattern=verification_menu.CALLBACK_PATTERN,

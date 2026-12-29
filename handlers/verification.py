@@ -5,7 +5,7 @@ import logging
 from datetime import timezone
 from time import monotonic
 
-from telegram import Update
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.constants import ChatMemberStatus, ChatType, ParseMode
 from telegram.error import BadRequest, TelegramError
 from telegram.ext import ContextTypes
@@ -16,6 +16,9 @@ from utils.network import is_ambiguous_network_error, retry_network_call
 from utils.validators import is_allowed_verification_media, media_is_in_window
 
 logger = logging.getLogger(__name__)
+
+# Nút trong tin nhắc ngắn ở nhóm để mở lại yêu cầu "chỉ hiện với bạn" khi tin đó không tới.
+PROMPT_CALLBACK_PATTERN = r"^verif:show:\d+$"
 
 
 async def _retry_database_operation(operation, label: str):
@@ -46,16 +49,10 @@ async def _group_settings_for(context: ContextTypes.DEFAULT_TYPE, chat) -> dict:
     return group_settings
 
 
-async def _send_prompt(context: ContextTypes.DEFAULT_TYPE, chat, message, text: str) -> None:
-    kwargs = {"parse_mode": ParseMode.HTML, "disable_web_page_preview": True}
-    if message is not None:
-        try:
-            await message.reply_text(text, **kwargs)
-            return
-        except BadRequest as exc:
-            # Tin "vào nhóm" thường bị bot dọn dẹp khác xóa trước khi ta kịp trả lời; gửi như tin thường.
-            logger.info("Không reply được tin vào nhóm (%s); gửi hướng dẫn như tin thường", exc)
-    await context.bot.send_message(chat_id=chat.id, text=text, **kwargs)
+async def _send_prompt(context: ContextTypes.DEFAULT_TYPE, chat, user, text: str) -> None:
+    """Gửi yêu cầu xác minh dạng tin "chỉ hiện với bạn" cho đúng thành viên đó."""
+    await rules.send_only_to(context.bot, chat.id, user.id, text,
+                             parse_mode=ParseMode.HTML, disable_web_page_preview=True)
 
 
 async def _begin_verification(
@@ -110,19 +107,96 @@ async def _begin_verification(
         + (f"{screen.notice} Bạn chỉ gửi được ảnh/video cho tới khi xác minh xong.\n" if screen.strict else "")
         + f"Hạn chót: {format_vn(record['deadline'])}."
     )
+    prompt_error: TelegramError | None = None
     try:
-        await _send_prompt(context, chat, message, text)
+        await _send_prompt(context, chat, user, text)
     except TelegramError as exc:
         if is_ambiguous_network_error(exc):
             await _retry_database_operation(
                 lambda: db.set_verification_prompt_status(chat.id, user.id, join_message_id, "uncertain"),
                 "Đánh dấu kết quả gửi hướng dẫn chưa rõ",
             )
-        raise
+        prompt_error = exc
+    # Tin "chỉ hiện với bạn" có thể không tới người đang offline: nhắc ngắn trong nhóm kèm nút mở lại.
+    await _send_group_reminder(context, chat, user, record, window_text)
+    if prompt_error is not None:
+        raise prompt_error
     await _retry_database_operation(
         lambda: db.set_verification_prompt_status(chat.id, user.id, join_message_id, "sent"),
         "Đánh dấu đã gửi hướng dẫn xác minh",
     )
+
+
+async def _send_group_reminder(
+    context: ContextTypes.DEFAULT_TYPE, chat, user, record: dict, window_text: str,
+) -> None:
+    """Nhắc công khai ngắn gọn trong nhóm, chỉ người mới bấm được nút mở lại yêu cầu."""
+    db = context.application.bot_data["db"]
+    previous = record.get("prompt_message_id")
+    if previous:
+        try:
+            await context.bot.delete_message(chat.id, previous)
+        except TelegramError:
+            pass
+    try:
+        message = await context.bot.send_message(
+            chat.id,
+            f"{mention(user.id, user_label(user))}, hãy xem yêu cầu xác minh bằng nút bên dưới "
+            f"và gửi ảnh hoặc video trong {window_text} để không bị loại khỏi nhóm.",
+            parse_mode=ParseMode.HTML,
+            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton(
+                "🛡 Xem yêu cầu xác minh", callback_data=f"verif:show:{user.id}")]]),
+        )
+    except TelegramError:
+        logger.warning("Không gửi được nhắc xác minh trong nhóm %s", chat.id)
+        return
+    await _retry_database_operation(
+        lambda: db.set_verification_group_prompt(chat.id, user.id, record.get("join_message_id"), message.message_id),
+        "Lưu tin nhắc xác minh trong nhóm",
+    )
+
+
+async def show_prompt_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Bấm nút trong tin nhắc nhóm: gửi lại yêu cầu xác minh dạng "chỉ hiện với bạn"."""
+    query = update.callback_query
+    if not query or not query.message:
+        return
+    chat, user = query.message.chat, query.from_user
+    target_id = int((query.data or "").rsplit(":", 1)[1])
+    if user.id != target_id:
+        await query.answer("Nút này dành cho người khác.", show_alert=True)
+        return
+    db = context.application.bot_data["db"]
+    record = await _retry_database_operation(
+        lambda: db.get_verification_record(chat.id, user.id), "Đọc yêu cầu xác minh",
+    )
+    if (not record or record.get("verification_status") != "pending"
+            or record.get("kick_status") in {"completed", "exempt", "skipped_left", "protected_admin", "disabled"}):
+        await query.answer("Bạn không còn yêu cầu xác minh nào.", show_alert=True)
+        return
+    deadline = as_utc(record["deadline"])
+    if deadline <= utc_now():
+        await query.answer("Đã hết hạn xác minh.", show_alert=True)
+        return
+    text = (
+        "<b>YÊU CẦU XÁC MINH THÀNH VIÊN</b>\n\n"
+        f"{mention(user.id, user_label(user))}, bạn cần gửi ít nhất một ảnh hoặc video trực tiếp trong nhóm "
+        "trước hạn chót.\n\n"
+        "Nếu không hoàn thành trước thời hạn, bạn sẽ bị loại khỏi nhóm.\n"
+        "Chỉ chấp nhận ảnh Telegram hoặc video Telegram; tin nhắn, URL, sticker, GIF và tệp tài liệu không hợp lệ.\n"
+        + ("Bạn chỉ gửi được ảnh/video cho tới khi xác minh xong.\n" if record.get("security_restricted") else "")
+        + f"Hạn chót: {format_vn(deadline)}."
+    )
+    try:
+        await rules.send_only_to(
+            context.bot, chat.id, user.id, text, callback_id=query.id,
+            parse_mode=ParseMode.HTML, disable_web_page_preview=True,
+        )
+    except TelegramError:
+        logger.info("Không gửi lại được yêu cầu xác minh cho user %s", user.id)
+        await query.answer("Không gửi được yêu cầu. Hãy gửi ảnh hoặc video trong nhóm.", show_alert=True)
+        return
+    await query.answer()
 
 
 async def handle_new_members(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -192,7 +266,8 @@ async def hint_wrong_media(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         hints.clear()
     hints[key] = now
     try:
-        await message.reply_text(
+        await rules.send_only_to(
+            context.bot, chat.id, user.id,
             f"{mention(user.id, user_label(user))}, tệp, GIF và video tròn không được tính. "
             "Hãy gửi ảnh hoặc video bằng mục Ảnh/Video của Telegram (không chọn gửi dạng Tệp).",
             parse_mode=ParseMode.HTML, disable_web_page_preview=True,
@@ -214,7 +289,7 @@ async def verify_media(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     record = await _retry_database_operation(
         lambda: db.verification.find_one(
             {"group_id": int(chat.id), "user_id": int(user.id), "verification_status": "pending"},
-            {"joined_at": 1, "deadline": 1, "security_restricted": 1},
+            {"joined_at": 1, "deadline": 1, "security_restricted": 1, "prompt_message_id": 1},
         ),
         "Tìm trạng thái xác minh",
     )
@@ -239,8 +314,19 @@ async def verify_media(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         ),
         "Ghi log xác minh thành công",
     )
-    await message.reply_text(f"{mention(user.id, user_label(user))} đã xác minh thành công bằng {media_type}.",
-                             parse_mode=ParseMode.HTML, disable_web_page_preview=True)
+    try:
+        await rules.send_only_to(
+            context.bot, chat.id, user.id,
+            f"{mention(user.id, user_label(user))} đã xác minh thành công bằng {media_type}.",
+            parse_mode=ParseMode.HTML, disable_web_page_preview=True,
+        )
+    except TelegramError:
+        logger.info("Không gửi được xác nhận xác minh cho user %s", user.id)
+    if record.get("prompt_message_id"):
+        try:
+            await context.bot.delete_message(chat.id, record["prompt_message_id"])
+        except TelegramError:
+            pass
 
 
 def _remaining_time(deadline, now) -> str:

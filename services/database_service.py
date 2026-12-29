@@ -16,7 +16,7 @@ USERNAME_COLLATION = {"locale": "en", "strength": 2}
 _EPISODE_RESET_UNSET = (
     "kick_phase", "processed_at", "retry_at", "lease_until", "claimed_by", "last_error",
     "reminder_status", "reminder_claimed_by", "reminder_lease_until", "reminder_error",
-    "reminder_10m_status", "verification_message_id",
+    "reminder_10m_status", "verification_message_id", "prompt_message_id",
 )
 _SCREEN_FIELDS = ("raid_id", "security_restricted", "suspicion")
 
@@ -501,6 +501,17 @@ class DatabaseService:
                 return current, False
             raise
 
+    async def set_verification_group_prompt(
+        self, group_id: int, user_id: int, join_message_id: int | None, message_id: int
+    ) -> None:
+        """Lưu id tin nhắc ngắn trong nhóm (kèm nút mở lại yêu cầu xác minh)."""
+        await self.verification.update_one(
+            {"group_id": int(group_id), "user_id": int(user_id),
+             "join_message_id": int(join_message_id) if join_message_id is not None else None,
+             "verification_status": "pending"},
+            {"$set": {"prompt_message_id": int(message_id), "updated_at": utc_now()}},
+        )
+
     async def set_verification_prompt_status(
         self, group_id: int, user_id: int, join_message_id: int | None, status: str
     ) -> None:
@@ -530,7 +541,7 @@ class DatabaseService:
                         "reminder_error": "", "reminder_attempts": "", "reminder_minutes": "",
                         "reminder_10m_status": "", "kick_phase": "",
                         "claimed_by": "", "lease_until": "", "retry_at": "", "attempts": "",
-                        "processed_at": "",
+                        "processed_at": "", "prompt_message_id": "",
                         "last_error": ""}},
         )
         if result.modified_count == 1:

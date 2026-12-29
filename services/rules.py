@@ -34,10 +34,18 @@ def rules_text(group_settings: dict) -> str:
     return f"📜 NỘI QUY NHÓM\n{group_settings.get('rules_text') or DEFAULT_RULES}\n\n{GUIDE}"
 
 
-async def _send_only_to(bot, chat_id: int, user_id: int, text: str, *, markup=None, callback_id: str | None = None):
+async def send_only_to(bot, chat_id: int, user_id: int, text: str, *, markup=None,
+                       callback_id: str | None = None, parse_mode=None,
+                       disable_web_page_preview: bool | None = None):
     """Tin chỉ một người thấy. PTB 22.8 chưa có tham số này nên truyền thẳng cho Bot API."""
     params = {"receiver_user_id": user_id, **({"callback_query_id": callback_id} if callback_id else {})}
-    await bot.send_message(chat_id, text, reply_markup=markup, api_kwargs={"ephemeral_message_parameters": params})
+    extra = {}
+    if parse_mode is not None:
+        extra["parse_mode"] = parse_mode
+    if disable_web_page_preview is not None:
+        extra["disable_web_page_preview"] = disable_web_page_preview
+    await bot.send_message(chat_id, text, reply_markup=markup,
+                           api_kwargs={"ephemeral_message_parameters": params}, **extra)
 
 
 def _agree(user_id: int) -> InlineKeyboardMarkup:
@@ -59,7 +67,7 @@ async def hold(context, chat, user, group_settings: dict) -> None:
     except TelegramError as exc:
         logger.warning("Không khóa chat được user %s ở nhóm %s (bot thiếu quyền?): %s", user.id, chat.id, exc)
     try:
-        await _send_only_to(bot, chat.id, user.id, rules_text(group_settings), markup=_agree(user.id))
+        await send_only_to(bot, chat.id, user.id, rules_text(group_settings), markup=_agree(user.id))
     except TelegramError as exc:
         logger.info("Không gửi được nội quy riêng cho user %s: %s", user.id, exc)
     try:
@@ -95,8 +103,8 @@ async def callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             await query.answer("Bạn đã xác nhận rồi.")
             return
         await query.answer()
-        await _send_only_to(context.bot, chat.id, user.id, rules_text(await _settings(context, chat.id)),
-                            markup=_agree(user.id), callback_id=query.id)
+        await send_only_to(context.bot, chat.id, user.id, rules_text(await _settings(context, chat.id)),
+                           markup=_agree(user.id), callback_id=query.id)
         return
     record = await db.take_rules_pending(chat.id, user.id)
     if not record:
@@ -155,6 +163,6 @@ async def command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         return
     text = rules_text(await _settings(context, chat.id))
     try:
-        await _send_only_to(context.bot, chat.id, user.id, text)
+        await send_only_to(context.bot, chat.id, user.id, text)
     except TelegramError:
         await message.reply_text(text)
