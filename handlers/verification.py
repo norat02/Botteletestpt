@@ -452,12 +452,16 @@ async def verification_status(update: Update, context: ContextTypes.DEFAULT_TYPE
 
 
 async def verification_on(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    from utils.permissions import can_moderate
+    from utils.permissions import can_moderate, check_join_gate_rights
     allowed, reason = await can_moderate(update, context, permission="admin")
     if not allowed:
         await update.effective_message.reply_text(reason)
         return
     chat = update.effective_chat
+    ok, why = await check_join_gate_rights(context.bot, chat.id)
+    if not ok:
+        await update.effective_message.reply_text(f"Chưa bật được xác minh. {why}")
+        return
     await context.application.bot_data["db"].set_verification_enabled(chat.id, True)
     await context.application.bot_data["db"].log_action(group_id=chat.id, moderator_id=update.effective_user.id,
                                                           target_user_id=None, action="verification_enabled")

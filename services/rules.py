@@ -148,6 +148,12 @@ async def command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     action = parts[1].lower() if len(parts) > 1 else ""
     if action in {"bat", "tat", "dat"} and user.id == bot_data["settings"].owner_id:
         changes = {"rules_gate": action != "tat"}
+        if action == "bat":
+            from utils.permissions import check_join_gate_rights
+            ok, why = await check_join_gate_rights(context.bot, chat.id)
+            if not ok:
+                await message.reply_text(f"Chưa bật được nội quy. {why}")
+                return
         if action == "dat":
             replied = message.reply_to_message
             text = parts[2].strip() if len(parts) > 2 else ((replied.text or "").strip() if replied else "")

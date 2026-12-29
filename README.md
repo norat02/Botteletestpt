@@ -116,7 +116,7 @@ Khi `WEBHOOK_URL` được đặt, bot chạy HTTP listener trong cùng tiến t
 
 ### Nội quy nhóm
 
-Cổng nội quy mặc định **tắt**. Chủ bot bật bằng `/noiquy bat`, tắt bằng `/noiquy tat`, đổi nội quy bằng `/noiquy dat <nội quy>` hoặc reply vào tin mẫu (tối đa 3000 ký tự). Khi bật, người mới vào nhóm bị khóa quyền gửi và nhận nội quy dạng tin "chỉ hiện với bạn" kèm nút **✅ Tôi đồng ý**. Họ phải bấm đồng ý trong 8 giờ, nếu không sẽ bị kick. Sau khi đồng ý, bot mở chat và bắt đầu tính hạn xác minh. Nội quy cũng gửi kèm một tin nhắc ngắn trong nhóm có nút **📜 Xem nội quy**; chỉ đúng người đó bấm được nút này.
+Cổng nội quy mặc định **tắt**. Chủ bot bật bằng `/noiquy bat`, tắt bằng `/noiquy tat`, đổi nội quy bằng `/noiquy dat <nội quy>` hoặc reply vào tin mẫu (tối đa 3000 ký tự). Trước khi bật nội quy hoặc xác minh (`/noiquy bat`, `/verification_on`, nút **Bật xác minh** trong `/verification`), bot kiểm tra quyền quản trị viên của mình trong nhóm. Nếu bot chưa là quản trị viên hoặc thiếu quyền **Xóa tin nhắn** hay **Hạn chế thành viên**, bot báo ngay lý do và không bật. Khi bật, người mới vào nhóm bị khóa quyền gửi và nhận nội quy dạng tin "chỉ hiện với bạn" kèm nút **✅ Tôi đồng ý**. Họ phải bấm đồng ý trong 8 giờ, nếu không sẽ bị kick. Sau khi đồng ý, bot mở chat và bắt đầu tính hạn xác minh. Nội quy cũng gửi kèm một tin nhắc ngắn trong nhóm có nút **📜 Xem nội quy**; chỉ đúng người đó bấm được nút này.
 
 ### Thông báo "chỉ hiện với bạn"
 

@@ -30,7 +30,7 @@ def make_context(db):
                                warning_limit=3)
     return SimpleNamespace(
         application=SimpleNamespace(bot_data={"db": db, "settings": settings}),
-        bot=SimpleNamespace(send_message=AsyncMock()),
+        bot=SimpleNamespace(id=999, send_message=AsyncMock()),
     )
 
 
@@ -132,6 +132,21 @@ async def test_owner_toggle_flips_state_logs_and_redraws():
     assert db.log_action.await_args.kwargs["action"] == "verification_disabled"
     query.edit_message_text.assert_awaited_once()
     query.answer.assert_awaited_once_with("Đã tắt xác minh.")
+
+
+@pytest.mark.asyncio
+async def test_owner_cannot_turn_verification_on_without_bot_admin_rights():
+    db = make_db(enabled=False)
+    context = make_context(db)
+    context.bot.get_chat_member = AsyncMock(return_value=SimpleNamespace(status="member"))
+    update, query = make_callback("verif:toggle", OWNER)
+
+    await menu.menu_callback(update, context)
+
+    db.set_verification_enabled.assert_not_awaited()
+    assert query.answer.await_args.kwargs["show_alert"] is True
+    assert "quản trị viên" in query.answer.await_args.args[0]
+    query.edit_message_text.assert_not_awaited()
 
 
 @pytest.mark.asyncio

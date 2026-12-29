@@ -17,7 +17,7 @@ from telegram.ext import ContextTypes
 from handlers.verification import (_retry_database_operation, build_my_verification_text,
                                    group_defaults)
 from utils.helpers import format_vn
-from utils.permissions import can_moderate
+from utils.permissions import can_moderate, check_join_gate_rights
 
 logger = logging.getLogger(__name__)
 
@@ -194,6 +194,11 @@ async def _dispatch(update, context, query, chat, action: str, arg: str) -> None
     if action == "toggle":
         settings = await db.get_settings(chat.id, group_defaults(context))
         new_state = not bool(settings.get("verification_enabled", True))
+        if new_state:
+            ok, why = await check_join_gate_rights(context.bot, chat.id)
+            if not ok:
+                await query.answer(f"Chưa bật được xác minh. {why}", show_alert=True)
+                return
         await db.set_verification_enabled(chat.id, new_state)
         await db.log_action(
             group_id=chat.id, moderator_id=user.id, target_user_id=None,

@@ -72,6 +72,30 @@ async def test_show_button_replies_privately_and_no_agreement_in_time_means_kick
 
 
 @pytest.mark.asyncio
+async def test_owner_cannot_enable_rules_gate_without_bot_admin_rights():
+    h = await make_harness()
+    try:
+        h.telegram.member_status[(-1001, 999)] = "member"
+        await h.command("/noiquy bat", user_id=OWNER_ID)
+        reply = h.telegram.sent("sendMessage")[-1]["text"]
+        assert "Chưa bật được nội quy" in reply and "quản trị viên" in reply
+        assert not (await h.db.get_settings(-1001, {})).get("rules_gate")
+
+        h.telegram.member_status[(-1001, 999)] = "administrator"
+        h.telegram.admin_flags = {"can_restrict_members": False}
+        await h.command("/noiquy bat", user_id=OWNER_ID)
+        reply = h.telegram.sent("sendMessage")[-1]["text"]
+        assert "Hạn chế thành viên" in reply
+        assert not (await h.db.get_settings(-1001, {})).get("rules_gate")
+
+        h.telegram.admin_flags = {}
+        await h.command("/noiquy bat", user_id=OWNER_ID)
+        assert (await h.db.get_settings(-1001, {})).get("rules_gate") is True
+    finally:
+        await h.app.shutdown()
+
+
+@pytest.mark.asyncio
 async def test_members_can_read_rules_and_gate_is_off_by_default():
     h = await fresh(rules_on=False)
     try:

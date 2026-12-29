@@ -102,6 +102,33 @@ async def _check_bot_rights(bot, chat_id: int) -> tuple[bool, str]:
     return True, ""
 
 
+JOIN_GATE_RIGHTS_HINT = (
+    "Vào Quản trị viên nhóm, cấp quyền quản trị viên cho bot, bật Xóa tin nhắn và Hạn chế thành viên, rồi thử lại."
+)
+
+
+async def check_join_gate_rights(bot, chat_id: int) -> tuple[bool, str]:
+    """Kiểm tra bot đủ quyền gửi tin "chỉ hiện với bạn", xóa tin nhắc và kick người quá hạn."""
+    try:
+        member = await get_live_member(bot, chat_id, bot.id)
+    except Exception as exc:
+        return False, f"Không kiểm tra được quyền của bot trong nhóm ({exc.__class__.__name__}). Hãy thử lại sau."
+    if member.status not in ADMIN_STATUSES:
+        return False, (
+            "Bot chưa là quản trị viên của nhóm nên chưa gửi được tin \"chỉ hiện với bạn\" và chưa kick được. "
+            + JOIN_GATE_RIGHTS_HINT
+        )
+    if member.status == ChatMemberStatus.ADMINISTRATOR:
+        missing = []
+        if not getattr(member, "can_delete_messages", False):
+            missing.append("Xóa tin nhắn (để gửi tin \"chỉ hiện với bạn\" và xóa tin nhắc)")
+        if not getattr(member, "can_restrict_members", False):
+            missing.append("Hạn chế thành viên (để khóa chat và kick người quá hạn)")
+        if missing:
+            return False, "Bot thiếu quyền quản trị viên: " + "; ".join(missing) + ". " + JOIN_GATE_RIGHTS_HINT
+    return True, ""
+
+
 async def can_moderate(update, context, *, permission: str = "moderate") -> tuple[bool, str]:
     """Allow owner or explicitly assigned group moderators for limited actions."""
     user = update.effective_user

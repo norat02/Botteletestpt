@@ -2,7 +2,22 @@ import logging
 
 import pytest
 
-from tests.e2e_harness import make_harness
+from tests.e2e_harness import OWNER_ID, make_harness
+
+
+@pytest.mark.asyncio
+async def test_verification_on_is_blocked_when_bot_lacks_rights_in_group():
+    harness = await make_harness()
+    try:
+        harness.telegram.member_status[(-1001, 999)] = "member"
+        await harness.command("/verification_off", user_id=OWNER_ID)
+        await harness.command("/verification_on", user_id=OWNER_ID)
+        settings = await harness.db.get_settings(-1001, {})
+        assert settings["verification_enabled"] is False
+        reply = harness.telegram.sent("sendMessage")[-1]["text"]
+        assert "Chưa bật được xác minh" in reply and "quản trị viên" in reply
+    finally:
+        await harness.app.shutdown()
 
 
 @pytest.mark.asyncio
