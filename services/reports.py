@@ -1,6 +1,7 @@
 """Báo cáo tự động gửi riêng cho chủ bot (hàng ngày hoặc hàng tuần)."""
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import datetime, timedelta
 
@@ -18,9 +19,9 @@ MODE_SPANS = {"daily": timedelta(days=1), "weekly": timedelta(days=7)}
 
 
 async def build_report(db, since: datetime, until: datetime, mode: str) -> str:
-    counts = await db.report_counts(since, until)
+    counts, groups = await asyncio.gather(db.report_counts(since, until), db.list_groups())
     names = {int(group["group_id"]): str(group.get("group_name") or group["group_id"])
-             for group in await db.list_groups()}
+             for group in groups}
     totals = {key: sum(group.get(key, 0) for group in counts.values()) for key, _ in METRICS}
     pending_total = sum(group.get("pending", 0) for group in counts.values())
 

@@ -71,10 +71,14 @@ async def relay(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     limiter = bot_data.setdefault("world_limiter", RateLimiter(command_limit=5, window_seconds=10))
     if message.text and not limiter.check("command", user.id).allowed:   # ảnh/video gửi nhiều không tính
         return
-    if await bot_data["db"].verification.find_one(
-            {"group_id": chat.id, "user_id": user.id, "verification_status": "pending"}, {"_id": 1}):
+    pending, blocked = await asyncio.gather(
+        bot_data["db"].verification.find_one(
+            {"group_id": chat.id, "user_id": user.id, "verification_status": "pending"}, {"_id": 1}),
+        bot_data["db"].is_world_blocked(user.id),
+    )
+    if pending:
         return  # người chưa xác minh không được nói ra ngoài nhóm
-    if await bot_data["db"].is_world_blocked(user.id):
+    if blocked:
         return  # đang bị khóa chat thế giới vì spam
 
     header = f"✦ {user_label(user)}「{chat.title}」"

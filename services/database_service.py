@@ -1037,14 +1037,13 @@ class DatabaseService:
 
     async def list_rights_paused_groups(self) -> list[int]:
         """Các nhóm đang có lượt kick bị tạm dừng vì bot thiếu quyền."""
-        groups: set[int] = set()
-        for doc in await self.verification.find(
-            {"verification_status": "pending", "kick_status": "paused_rights"}, {"group_id": 1}
-        ).to_list(None):
-            groups.add(int(doc["group_id"]))
-        for doc in await self.rules_pending.find({"paused_rights": True}, {"group_id": 1}).to_list(None):
-            groups.add(int(doc["group_id"]))
-        return sorted(groups)
+        verification, pending = await asyncio.gather(
+            self.verification.find(
+                {"verification_status": "pending", "kick_status": "paused_rights"}, {"group_id": 1}
+            ).to_list(None),
+            self.rules_pending.find({"paused_rights": True}, {"group_id": 1}).to_list(None),
+        )
+        return sorted({int(doc["group_id"]) for doc in (*verification, *pending)})
 
     async def retry_expiration(self, group_id: int, user_id: int, worker_id: str, attempt: int, error: str) -> None:
         delay = min(3600, 15 * (2 ** min(max(0, attempt - 1), 8)))

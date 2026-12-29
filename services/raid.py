@@ -161,9 +161,11 @@ async def finish_raid(bot, db, settings, state: dict, *, reason: str, guard: Rai
         return False
     if guard:
         guard.invalidate(state["group_id"])
-    group = await db.get_group(state["group_id"]) or {}
-    title = group.get("group_name") or state["group_id"]
-    summary = await db.raid_summary(state["group_id"], state["raid_id"])
+    group, summary = await asyncio.gather(
+        db.get_group(state["group_id"]),
+        db.raid_summary(state["group_id"], state["raid_id"]),
+    )
+    title = (group or {}).get("group_name") or state["group_id"]
     try:
         await bot.send_message(chat_id=state["group_id"], text="Đã kết thúc chế độ bảo vệ chống raid.")
     except TelegramError:

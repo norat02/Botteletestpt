@@ -50,28 +50,25 @@ async def _gate(update: Update, context: ContextTypes.DEFAULT_TYPE, kind: str) -
     owner_id = context.application.bot_data["settings"].owner_id
     if owner_id is not None and int(user.id) == int(owner_id):
         return
+    limiter = get_limiter(context)
+    decision = limiter.check(kind, int(user.id), int(chat.id)) if limiter.enabled else None
+    if decision is not None and not decision.allowed:
+        if decision.over_limit:
+            # Moderator của nhóm thường gõ nhiều lệnh liên tiếp; chỉ kiểm tra khi thực sự vượt ngưỡng
+            # (không tốn truy vấn DB cho người dùng bình thường hay người đã bị khóa).
+            if chat.type in GROUP_TYPES and (await can_moderate(update, context))[0]:
+                limiter.exempt(int(user.id), MODERATOR_EXEMPT_SECONDS)
+                return
+            decision = limiter.block(int(user.id))
+            logger.info("Khóa %s của user %s trong %ss (lần %s) tại chat %s",
+                        kind, user.id, decision.retry_after, decision.strikes, chat.id)
+        await _enforce(update, context, kind, decision, limiter)
+        raise ApplicationHandlerStop
+    # Chỉ người chưa bị khóa tốc độ mới cần hỏi DB danh sách đen: người đang bị khóa không tốn truy vấn.
     if await _is_blacklisted(context, int(user.id)):
         if kind == "callback" and update.callback_query is not None:
             await update.callback_query.answer("Bạn đã bị cấm dùng bot.", show_alert=True)
         raise ApplicationHandlerStop
-    limiter = get_limiter(context)
-    if not limiter.enabled:
-        return
-
-    decision = limiter.check(kind, int(user.id), int(chat.id))
-    if decision.allowed:
-        return
-    if decision.over_limit:
-        # Moderator của nhóm thường gõ nhiều lệnh liên tiếp; chỉ kiểm tra khi thực sự vượt ngưỡng
-        # (không tốn truy vấn DB cho người dùng bình thường hay người đã bị khóa).
-        if chat.type in GROUP_TYPES and (await can_moderate(update, context))[0]:
-            limiter.exempt(int(user.id), MODERATOR_EXEMPT_SECONDS)
-            return
-        decision = limiter.block(int(user.id))
-        logger.info("Khóa lệnh user %s trong %ss (lần %s) tại chat %s",
-                    user.id, decision.retry_after, decision.strikes, chat.id)
-    await _enforce(update, context, kind, decision, limiter)
-    raise ApplicationHandlerStop
 
 
 async def _is_blacklisted(context, user_id: int) -> bool:

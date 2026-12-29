@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
@@ -66,14 +67,16 @@ async def _render_main(
         )
         return text, _main_markup(is_admin=False, enabled=True, opener_id=opener_id)
 
-    settings = await _retry_database_operation(
-        lambda: db.get_settings(chat.id, group_defaults(context)), "Đọc cài đặt xác minh"
-    )
-    pending = await _retry_database_operation(
-        lambda: db.verification.count_documents(
-            {"group_id": int(chat.id), "verification_status": "pending"}
+    settings, pending = await asyncio.gather(
+        _retry_database_operation(
+            lambda: db.get_settings(chat.id, group_defaults(context)), "Đọc cài đặt xác minh"
         ),
-        "Đếm thành viên chờ xác minh",
+        _retry_database_operation(
+            lambda: db.verification.count_documents(
+                {"group_id": int(chat.id), "verification_status": "pending"}
+            ),
+            "Đếm thành viên chờ xác minh",
+        ),
     )
     enabled = bool(settings.get("verification_enabled", True))
     text = (
@@ -283,9 +286,9 @@ async def _diagnose(context: ContextTypes.DEFAULT_TYPE, chat) -> str:
     can_delete = is_admin and bool(getattr(member, "can_delete_messages", True))
     can_restrict = is_admin and bool(getattr(member, "can_restrict_members", True))
     reads_all = is_admin or bool(getattr(bot_user, "can_read_all_group_messages", False))
-    settings = await db.get_settings(chat.id, group_defaults(context))
-    pending = await db.verification.count_documents(
-        {"group_id": int(chat.id), "verification_status": "pending"}
+    settings, pending = await asyncio.gather(
+        db.get_settings(chat.id, group_defaults(context)),
+        db.verification.count_documents({"group_id": int(chat.id), "verification_status": "pending"}),
     )
     enabled = bool(settings.get("verification_enabled", True))
 

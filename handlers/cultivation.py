@@ -1,6 +1,7 @@
 """Tu tiên: chat và điểm danh được linh thạch, lên cảnh giới, có bảng xếp hạng theo nhóm."""
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime
 
 from telegram import Update
@@ -100,8 +101,10 @@ async def profile(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if stones != doc.get("linh_thach"):
         await collection.update_one({"group_id": int(chat.id), "user_id": int(user.id)},
                                     {"$set": {"linh_thach": 0, "updated_at": utc_now()}})
-    higher = await collection.count_documents({"group_id": int(chat.id), "linh_thach": {"$gt": stones}})
-    top = await collection.find({"group_id": int(chat.id)}).sort("linh_thach", -1).limit(5).to_list(None)
+    higher, top = await asyncio.gather(
+        collection.count_documents({"group_id": int(chat.id), "linh_thach": {"$gt": stones}}),
+        collection.find({"group_id": int(chat.id)}).sort("linh_thach", -1).limit(5).to_list(None),
+    )
     lines = [f"🧘 {_name(user)} — {realm_for(stones)} — {stones} linh thạch — hạng {higher + 1}",
              "Bảng xếp hạng:"]
     for index, row in enumerate(top, start=1):

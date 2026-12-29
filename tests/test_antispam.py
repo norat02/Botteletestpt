@@ -386,3 +386,38 @@ async def test_limiter_is_built_from_settings_when_not_injected():
         assert (limiter.command_limit, limiter.window, limiter.callback_limit) == (6, 10, 15)
     finally:
         await harness.app.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_blocked_spammer_never_queries_the_global_ban_list():
+    harness = await fresh()
+    try:
+        await spam(harness, 4)                                    # đã bị khóa ở lệnh thứ 4
+        calls = []
+        original = harness.db.get_global_ban
+
+        async def counting(user_id):
+            calls.append(user_id)
+            return await original(user_id)
+
+        harness.db.get_global_ban = counting
+        await spam(harness, 20)
+        assert calls == []                                        # người đang bị khóa không tốn truy vấn DB
+    finally:
+        await harness.app.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_blacklisted_user_is_stopped_without_running_handlers():
+    harness = await fresh()
+    try:
+        await harness.db.add_global_ban(user_id=42, name="Tester", username="tester",
+                                        reason="lừa đảo", banned_by=OWNER_ID)
+        before = len(replies(harness))
+        await harness.command("/tocao", user_id=42)
+        assert len(replies(harness)) == before                    # handler không chạy
+        await harness.callback("verif:me", user_id=42)
+        toasts = [p.get("text") for p in harness.telegram.sent("answerCallbackQuery") if p.get("text")]
+        assert any("cấm dùng bot" in t for t in toasts)
+    finally:
+        await harness.app.shutdown()
