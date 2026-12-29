@@ -2,7 +2,7 @@ import datetime as dt
 
 import pytest
 
-from services import rules
+from services import rules, scheduler
 from tests.e2e_harness import OWNER_ID, make_harness
 
 
@@ -67,6 +67,37 @@ async def test_show_button_replies_privately_and_no_agreement_in_time_means_kick
         assert [c["user_id"] for c in h.telegram.sent("banChatMember")] == [42]
         assert h.telegram.sent("unbanChatMember")                      # kick: vẫn vào lại được
         assert not h.mongo["rules_pending"].find_one({})
+    finally:
+        await h.app.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_rules_kick_pauses_when_bot_lacks_kick_rights_and_resumes_when_restored():
+    h = await fresh()
+    try:
+        await h.join(42)
+        h.mongo["rules_pending"].update_many(
+            {}, {"$set": {"deadline": dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=1)}}
+        )
+        h.telegram.member_status[(-1001, 999)] = "member"
+        h.telegram.calls.clear()
+
+        await rules.expire(h.app.bot, h.db, OWNER_ID)
+
+        assert not h.telegram.sent("banChatMember")
+        assert h.mongo["rules_pending"].find_one({"user_id": 42})["paused_rights"] is True
+        owner_dms = [p for p in h.telegram.sent("sendMessage") if int(p["chat_id"]) == OWNER_ID]
+        assert len(owner_dms) == 1 and "chưa kick được" in owner_dms[0]["text"]
+
+        h.telegram.calls.clear()
+        await rules.expire(h.app.bot, h.db, OWNER_ID)
+        assert not [p for p in h.telegram.sent("sendMessage") if int(p["chat_id"]) == OWNER_ID]
+        assert not h.telegram.sent("banChatMember")
+
+        h.telegram.member_status[(-1001, 999)] = "administrator"
+        await scheduler.resume_paused_kicks_if_allowed(h.app.bot, h.db)
+        await rules.expire(h.app.bot, h.db, OWNER_ID)
+        assert [c["user_id"] for c in h.telegram.sent("banChatMember")] == [42]
     finally:
         await h.app.shutdown()
 

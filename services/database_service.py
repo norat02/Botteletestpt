@@ -781,6 +781,36 @@ class DatabaseService:
         )
         return result.modified_count == 1
 
+    async def pause_expired_verifications(self, group_id: int, reason: str) -> int:
+        """Tạm dừng kick người quá hạn của nhóm khi bot thiếu quyền."""
+        now = utc_now()
+        result = await self.verification.update_many(
+            {"group_id": int(group_id), "verification_status": "pending",
+             "kick_status": {"$in": ["pending", "retry", "processing", "executing", None]}},
+            {"$set": {"kick_status": "paused_rights", "last_error": reason[:500], "updated_at": now},
+             "$unset": {"lease_until": "", "claimed_by": ""}},
+        )
+        return result.modified_count
+
+    async def resume_paused_verifications(self, group_id: int) -> int:
+        now = utc_now()
+        result = await self.verification.update_many(
+            {"group_id": int(group_id), "verification_status": "pending", "kick_status": "paused_rights"},
+            {"$set": {"kick_status": "retry", "retry_at": now, "updated_at": now}},
+        )
+        return result.modified_count
+
+    async def list_rights_paused_groups(self) -> list[int]:
+        """Các nhóm đang có lượt kick bị tạm dừng vì bot thiếu quyền."""
+        groups: set[int] = set()
+        for doc in await self.verification.find(
+            {"verification_status": "pending", "kick_status": "paused_rights"}, {"group_id": 1}
+        ).to_list(None):
+            groups.add(int(doc["group_id"]))
+        for doc in await self.rules_pending.find({"paused_rights": True}, {"group_id": 1}).to_list(None):
+            groups.add(int(doc["group_id"]))
+        return sorted(groups)
+
     async def retry_expiration(self, group_id: int, user_id: int, worker_id: str, attempt: int, error: str) -> None:
         delay = min(3600, 15 * (2 ** min(max(0, attempt - 1), 8)))
         now = utc_now()
@@ -1275,5 +1305,21 @@ class DatabaseService:
         """Lấy một lượt quá hạn; lùi hạn 10 phút để nếu kick lỗi thì thử lại, không bị hai lần."""
         now = utc_now()
         return await self.rules_pending.find_one_and_update(
-            {"deadline": {"$lte": now}}, {"$set": {"deadline": now + timedelta(minutes=10)}})
+            {"deadline": {"$lte": now}, "paused_rights": {"$ne": True}},
+            {"$set": {"deadline": now + timedelta(minutes=10)}})
+
+    async def pause_due_rules_pending(self, group_id: int, reason: str) -> int:
+        result = await self.rules_pending.update_many(
+            {"group_id": int(group_id), "paused_rights": {"$ne": True}},
+            {"$set": {"paused_rights": True, "last_error": reason[:500]}},
+        )
+        return result.modified_count
+
+    async def resume_paused_rules_pending(self, group_id: int) -> int:
+        now = utc_now()
+        result = await self.rules_pending.update_many(
+            {"group_id": int(group_id), "paused_rights": True},
+            {"$set": {"deadline": now}, "$unset": {"paused_rights": "", "last_error": ""}},
+        )
+        return result.modified_count
 

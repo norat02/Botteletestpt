@@ -1,8 +1,49 @@
 import logging
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from services import scheduler
 from tests.e2e_harness import OWNER_ID, make_harness
+
+
+@pytest.mark.asyncio
+async def test_missing_kick_rights_pauses_kick_and_notifies_owner_once():
+    h = await make_harness()
+    try:
+        h.telegram.member_status[(-1001, 999)] = "administrator"
+        await h.join(42)
+        h.mongo["verification"].update_one(
+            {"user_id": 42}, {"$set": {"deadline": datetime.now(timezone.utc) - timedelta(minutes=1)}}
+        )
+        h.telegram.member_status[(-1001, 999)] = "member"
+        h.telegram.calls.clear()
+        settings = h.app.bot_data["settings"]
+
+        record = await h.db.claim_expired("w", grace_seconds=0)
+        await scheduler.process_claimed_expiration(h.app.bot, h.db, settings, record, "w")
+
+        assert not h.telegram.sent("banChatMember")
+        paused = h.mongo["verification"].find_one({"user_id": 42})
+        assert paused["kick_status"] == "paused_rights"
+        owner_dms = [p for p in h.telegram.sent("sendMessage") if int(p["chat_id"]) == OWNER_ID]
+        assert len(owner_dms) == 1
+        assert "chưa kick được" in owner_dms[0]["text"] and "tạm dừng" in owner_dms[0]["text"]
+
+        h.telegram.calls.clear()
+        await scheduler.resume_paused_kicks_if_allowed(h.app.bot, h.db)
+        assert await h.db.claim_expired("w", grace_seconds=0) is None      # vẫn thiếu quyền: chưa thử lại
+        await scheduler.resume_paused_kicks_if_allowed(h.app.bot, h.db)
+        assert not [p for p in h.telegram.sent("sendMessage") if int(p["chat_id"]) == OWNER_ID]
+
+        h.telegram.member_status[(-1001, 999)] = "administrator"
+        await scheduler.resume_paused_kicks_if_allowed(h.app.bot, h.db)
+        assert h.mongo["verification"].find_one({"user_id": 42})["kick_status"] == "retry"
+        record = await h.db.claim_expired("w", grace_seconds=0)
+        await scheduler.process_claimed_expiration(h.app.bot, h.db, settings, record, "w")
+        assert h.telegram.sent("banChatMember")
+    finally:
+        await h.app.shutdown()
 
 
 @pytest.mark.asyncio

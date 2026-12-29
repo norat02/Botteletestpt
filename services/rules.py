@@ -121,10 +121,21 @@ async def callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
                               join_message_id=None, joined_at=utc_now().replace(microsecond=0), confirmed=True)
 
 
-async def expire(bot, db) -> None:
+async def expire(bot, db, owner_id: int | None = None) -> None:
     """Kick người quá 8 giờ chưa đồng ý nội quy (scheduler gọi)."""
+    from utils.permissions import check_kick_rights, notify_owner_kick_paused
+    rights: dict[int, tuple[bool, str]] = {}
     while record := await db.claim_due_rules_pending():
         group_id, user_id = record["group_id"], record["user_id"]
+        if group_id not in rights:
+            rights[group_id] = await check_kick_rights(bot, group_id)
+        ok, why = rights[group_id]
+        if not ok:
+            paused = await db.pause_due_rules_pending(group_id, why)
+            if paused:
+                await notify_owner_kick_paused(bot, owner_id, group_id, None, why)
+            logger.warning("Tạm dừng kick quá hạn nội quy nhóm %s: %s", group_id, why)
+            continue
         try:
             member = await bot.get_chat_member(group_id, user_id)
             if member.status in {"member", "restricted"} and getattr(member, "is_member", True):

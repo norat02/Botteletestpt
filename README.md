@@ -6,7 +6,7 @@ Check ShowBot là bot quản lý nhóm Telegram viết bằng Python 3.11+. Bot 
 
 - Yêu cầu thành viên mới xác minh bằng ít nhất một ảnh Telegram hoặc video Telegram gửi trực tiếp trong nhóm trong thời hạn cấu hình.
 - Cổng nội quy (mặc định tắt): khi bật, người mới bị khóa chat và phải bấm **✅ Tôi đồng ý** trong 8 giờ; quá hạn thì bị kick. Xác minh chỉ bắt đầu sau khi đồng ý.
-- Khi bot bị gỡ quyền quản trị viên, bị thu hồi quyền **Xóa tin nhắn** hoặc **Hạn chế thành viên**, hoặc bị gỡ khỏi nhóm, bot nhắn riêng cho chủ bot biết ngay vì nội quy và xác minh có thể ngừng hoạt động.
+- Khi bot bị gỡ quyền quản trị viên, bị thu hồi quyền **Xóa tin nhắn** hoặc **Hạn chế thành viên**, hoặc bị gỡ khỏi nhóm, bot nhắn riêng cho chủ bot biết ngay vì nội quy và xác minh có thể ngừng hoạt động. Nếu bot thiếu quyền kick, bot tạm dừng kick người quá hạn, báo chủ bot một lần, rồi tự chạy lại khi bot có quyền trở lại.
 - Thông báo "chỉ hiện với bạn": yêu cầu xác minh, nhắc sai định dạng và xác nhận thành công chỉ người đó thấy. Kèm tin nhắc ngắn trong nhóm có nút **🛡 Xem yêu cầu xác minh** để người đang offline vẫn thấy yêu cầu và bấm mở lại.
 - Bảng menu nút bấm 2 cột trong chat riêng với chủ bot, mở bằng `/start` hoặc `/menu`.
 - Lưu deadline và trạng thái trong MongoDB; quét lại sau khi bot khởi động lại. Claim lease và cập nhật nguyên tử hạn chế xử lý trùng khi chạy nhiều worker.

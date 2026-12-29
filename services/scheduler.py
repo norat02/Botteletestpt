@@ -16,6 +16,7 @@ from services.raid import process_raid_expirations
 from services.reports import process_due_reports
 from services import rules
 from utils.network import is_ambiguous_network_error
+from utils.permissions import check_kick_rights, notify_owner_kick_paused
 from utils.sending import copy_to_group, failure_reason, pin_in_group
 
 logger = logging.getLogger(__name__)
@@ -168,6 +169,13 @@ async def process_claimed_expiration(bot, db, settings, record: dict, worker_id:
                                 action="verification_admin_exempt", reason="Không kick owner/admin")
             return
 
+        ok, why = await check_kick_rights(bot, group_id)
+        if not ok:
+            paused = await db.pause_expired_verifications(group_id, why)
+            if paused:
+                await notify_owner_kick_paused(bot, settings.owner_id, group_id, record.get("group_name"), why)
+            logger.warning("Tạm dừng kick quá hạn nhóm %s: %s", group_id, why)
+            return
         if not await db.begin_expiration_kick(group_id, user_id, worker_id):
             # A media update may have atomically verified the member after this task was claimed.
             await db.finish_expiration(group_id, user_id, worker_id, "not_required")
@@ -444,12 +452,23 @@ async def process_due_send_schedules(bot, db, worker_id: str) -> None:
             logger.exception("Không gửi được báo cáo lịch gửi %s cho chủ bot", schedule_id)
 
 
+async def resume_paused_kicks_if_allowed(bot, db) -> None:
+    """Chạy lại các lượt kick đang tạm dừng khi bot đã có quyền trở lại."""
+    for group_id in await db.list_rights_paused_groups():
+        ok, _ = await check_kick_rights(bot, group_id)
+        if not ok:
+            continue
+        await db.resume_paused_verifications(group_id)
+        await db.resume_paused_rules_pending(group_id)
+
+
 async def scheduler_loop(bot, db, settings, stop_event: asyncio.Event | None = None) -> None:
     worker_id = f"{socket.gethostname()}-{uuid.uuid4().hex[:12]}"
     stop_event = stop_event or asyncio.Event()
     logger.info("Deadline scheduler đã khởi động; interval=%ss", settings.scheduler_interval_seconds)
     while not stop_event.is_set():
         try:
+            await resume_paused_kicks_if_allowed(bot, db)
             record = await db.claim_expired(
                 worker_id, grace_seconds=settings.verification_grace_seconds
             )
@@ -468,7 +487,7 @@ async def scheduler_loop(bot, db, settings, stop_event: asyncio.Event | None = N
             await process_due_send_schedules(bot, db, worker_id)
             await process_due_reports(bot, db)
             await process_raid_expirations(bot, db, settings)
-            await rules.expire(bot, db)
+            await rules.expire(bot, db, settings.owner_id)
         except Exception:
             logger.exception("Không quét được deadline; sẽ thử lại ở chu kỳ kế tiếp")
         try:

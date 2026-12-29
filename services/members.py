@@ -84,6 +84,31 @@ async def _notify_owner_lost_admin(context: ContextTypes.DEFAULT_TYPE, chat, tex
         logger.info("Không gửi được thông báo mất quyền quản trị nhóm %s cho chủ bot", chat.id)
 
 
+async def _resume_paused_kicks(context: ContextTypes.DEFAULT_TYPE, chat) -> None:
+    """Bot có lại quyền: chạy tiếp các lượt kick đang tạm dừng và báo chủ bot."""
+    bot_data = context.application.bot_data
+    db = bot_data.get("db")
+    if db is None:
+        return
+    try:
+        resumed = await db.resume_paused_verifications(chat.id)
+        resumed += await db.resume_paused_rules_pending(chat.id)
+    except Exception:
+        logger.exception("Không chạy lại được kick đang tạm dừng của nhóm %s", chat.id)
+        return
+    owner_id = bot_data["settings"].owner_id
+    if not resumed or owner_id is None:
+        return
+    title = chat.title or chat.id
+    try:
+        await context.bot.send_message(
+            chat_id=owner_id,
+            text=f"✅ Bot đã có lại quyền trong nhóm {title} ({chat.id}). Đã chạy lại {resumed} lượt kick đang tạm dừng.",
+        )
+    except TelegramError:
+        logger.info("Không gửi được thông báo chạy lại kick nhóm %s cho chủ bot", chat.id)
+
+
 async def bot_membership_changed(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Quét khi bot được thêm vào nhóm hoặc được cấp quyền quản trị; báo chủ bot khi bị gỡ quyền."""
     event = update.my_chat_member
@@ -95,6 +120,12 @@ async def bot_membership_changed(update: Update, context: ContextTypes.DEFAULT_T
     promoted = old != "administrator" and new == "administrator"
     if joined or promoted:
         await _start_scan(context, event.chat)
+    regained_kick_rights = (new == "administrator"
+                            and bool(getattr(event.new_chat_member, "can_restrict_members", False))
+                            and (old != "administrator"
+                                 or not getattr(event.old_chat_member, "can_restrict_members", False)))
+    if regained_kick_rights:
+        await _resume_paused_kicks(context, event.chat)
     if old != "administrator":
         return
     if new == "administrator":

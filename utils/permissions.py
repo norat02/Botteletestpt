@@ -5,6 +5,7 @@ import weakref
 from time import monotonic
 
 from telegram.constants import ChatMemberStatus, ChatType
+from telegram.error import TelegramError
 
 from utils.network import retry_network_call
 
@@ -127,6 +128,34 @@ async def check_join_gate_rights(bot, chat_id: int) -> tuple[bool, str]:
         if missing:
             return False, "Bot thiếu quyền quản trị viên: " + "; ".join(missing) + ". " + JOIN_GATE_RIGHTS_HINT
     return True, ""
+
+
+async def check_kick_rights(bot, chat_id: int) -> tuple[bool, str]:
+    """Bot có quyền kick không? Không kiểm tra được thì trả True để luồng bình thường tự thử và retry."""
+    try:
+        member = await get_live_member(bot, chat_id, bot.id)
+    except Exception as exc:
+        logger.warning("Không kiểm tra được quyền kick của bot ở nhóm %s: %s", chat_id, exc.__class__.__name__)
+        return True, ""
+    if member.status not in ADMIN_STATUSES:
+        return False, "Bot chưa là quản trị viên của nhóm."
+    if member.status == ChatMemberStatus.ADMINISTRATOR and not getattr(member, "can_restrict_members", False):
+        return False, "Bot thiếu quyền Hạn chế thành viên."
+    return True, ""
+
+
+async def notify_owner_kick_paused(bot, owner_id: int | None, group_id: int,
+                                    group_name: str | None, why: str) -> None:
+    if owner_id is None:
+        return
+    title = f"{group_name} ({group_id})" if group_name else str(group_id)
+    text = (f"⚠️ Bot chưa kick được thành viên quá hạn trong nhóm {title}: {why}\n"
+            "Bot đã tạm dừng thử lại và sẽ tự chạy lại khi có quyền. "
+            "Hãy cấp quyền quản trị viên kèm quyền Hạn chế thành viên cho bot.")
+    try:
+        await bot.send_message(chat_id=owner_id, text=text)
+    except TelegramError:
+        logger.info("Không gửi được thông báo thiếu quyền kick nhóm %s cho chủ bot", group_id)
 
 
 async def can_moderate(update, context, *, permission: str = "moderate") -> tuple[bool, str]:

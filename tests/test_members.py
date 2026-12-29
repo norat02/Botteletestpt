@@ -105,6 +105,28 @@ async def test_owner_is_warned_when_bot_loses_admin_rights_or_is_removed():
 
 
 @pytest.mark.asyncio
+async def test_regaining_admin_rights_resumes_paused_kicks_and_notifies_owner():
+    h = await make_harness()
+    try:
+        h.mongo["verification"].insert_one({
+            "group_id": -1001, "user_id": 42, "verification_status": "pending",
+            "kick_status": "paused_rights",
+        })
+        h.mongo["rules_pending"].insert_one({
+            "group_id": -1001, "user_id": 43, "paused_rights": True,
+            "deadline": dt.datetime.now(dt.timezone.utc),
+        })
+
+        await membership(h, "member", "administrator")
+
+        assert h.mongo["verification"].find_one({"user_id": 42})["kick_status"] == "retry"
+        assert not h.mongo["rules_pending"].find_one({"user_id": 43}).get("paused_rights")
+        assert any("Đã chạy lại 2 lượt kick" in text for text in dms(h))
+    finally:
+        await h.app.shutdown()
+
+
+@pytest.mark.asyncio
 async def test_full_list_via_mtproto_skips_bots_and_deleted_and_falls_back_on_error():
     h = await make_harness(telegram_api_id=1, telegram_api_hash="x")
     try:
