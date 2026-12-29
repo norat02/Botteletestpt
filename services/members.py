@@ -74,14 +74,14 @@ async def _start_scan(context: ContextTypes.DEFAULT_TYPE, chat) -> None:
     context.application.create_task(scan_group(context.bot, bot_data, chat))
 
 
-async def _notify_owner_lost_admin(context: ContextTypes.DEFAULT_TYPE, chat, text: str) -> None:
+async def _send_owner_dm(context: ContextTypes.DEFAULT_TYPE, group_id: int, text: str) -> None:
     owner_id = context.application.bot_data["settings"].owner_id
     if owner_id is None:
         return
     try:
         await context.bot.send_message(chat_id=owner_id, text=text)
     except TelegramError:
-        logger.info("Không gửi được thông báo mất quyền quản trị nhóm %s cho chủ bot", chat.id)
+        logger.info("Không gửi được thông báo nhóm %s cho chủ bot", group_id)
 
 
 async def _resume_paused_kicks(context: ContextTypes.DEFAULT_TYPE, chat) -> None:
@@ -96,17 +96,12 @@ async def _resume_paused_kicks(context: ContextTypes.DEFAULT_TYPE, chat) -> None
     except Exception:
         logger.exception("Không chạy lại được kick đang tạm dừng của nhóm %s", chat.id)
         return
-    owner_id = bot_data["settings"].owner_id
-    if not resumed or owner_id is None:
-        return
-    title = chat.title or chat.id
-    try:
-        await context.bot.send_message(
-            chat_id=owner_id,
-            text=f"✅ Bot đã có lại quyền trong nhóm {title} ({chat.id}). Đã chạy lại {resumed} lượt kick đang tạm dừng.",
+    if resumed:
+        title = chat.title or chat.id
+        await _send_owner_dm(
+            context, chat.id,
+            f"✅ Bot đã có lại quyền trong nhóm {title} ({chat.id}). Đã chạy lại {resumed} lượt kick đang tạm dừng.",
         )
-    except TelegramError:
-        logger.info("Không gửi được thông báo chạy lại kick nhóm %s cho chủ bot", chat.id)
 
 
 async def bot_membership_changed(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -142,19 +137,19 @@ async def bot_membership_changed(update: Update, context: ContextTypes.DEFAULT_T
                 f"{', '.join(lost)}. Nội quy và xác minh có thể ngừng hoạt động: bot không gửi được tin "
                 "\"chỉ hiện với bạn\", không khóa chat hoặc không kick được người quá hạn. "
                 "Hãy cấp lại quyền này cho bot.")
-        await _notify_owner_lost_admin(context, event.chat, text)
+        await _send_owner_dm(context, event.chat.id, text)
         return
     if new in {"left", "kicked"}:
         text = (f"⚠️ Bot đã bị gỡ khỏi nhóm {title} ({event.chat.id}). "
                 "Nội quy và xác minh đã ngừng hoạt động. Hãy thêm lại bot và cấp quyền quản trị viên.")
-    elif new == "member" or new == "restricted":
+    elif new in {"member", "restricted"}:
         text = (f"⚠️ Bot đã bị gỡ quyền quản trị viên trong nhóm {title} ({event.chat.id}). "
                 "Nội quy và xác minh có thể ngừng hoạt động: bot không gửi được tin \"chỉ hiện với bạn\", "
                 "không khóa chat và không kick được người quá hạn. Hãy cấp lại quyền quản trị viên "
                 "(Xóa tin nhắn, Hạn chế thành viên).")
     else:
         text = f"⚠️ Bot không còn là quản trị viên trong nhóm {title} ({event.chat.id}). Nội quy và xác minh có thể ngừng hoạt động."
-    await _notify_owner_lost_admin(context, event.chat, text)
+    await _send_owner_dm(context, event.chat.id, text)
 
 
 async def scan_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
