@@ -12,6 +12,7 @@ from utils.helpers import VN_TZ, utc_now
 GROUP_TYPES = {ChatType.GROUP, ChatType.SUPERGROUP}
 CHECKIN_STONES = 50
 MESSAGE_STONES = 1
+GROUP_ONLY = "Lệnh này chỉ dùng trong nhóm."
 REALMS = (
     (0, "Luyện Khí"),
     (100, "Trúc Cơ"),
@@ -57,7 +58,10 @@ async def on_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
 
 async def checkin(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     message, chat, user = update.effective_message, update.effective_chat, update.effective_user
-    if not message or not chat or not user or chat.type not in GROUP_TYPES:
+    if not message or not chat or not user:
+        return
+    if chat.type not in GROUP_TYPES:
+        await message.reply_text(GROUP_ONLY)
         return
     collection = context.application.bot_data["db"].cultivation
     key = {"group_id": int(chat.id), "user_id": int(user.id)}
@@ -82,7 +86,10 @@ async def checkin(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 async def profile(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     message, chat, user = update.effective_message, update.effective_chat, update.effective_user
-    if not message or not chat or not user or chat.type not in GROUP_TYPES:
+    if not message or not chat or not user:
+        return
+    if chat.type not in GROUP_TYPES:
+        await message.reply_text(GROUP_ONLY)
         return
     collection = context.application.bot_data["db"].cultivation
     doc = await collection.find_one({"group_id": int(chat.id), "user_id": int(user.id)})

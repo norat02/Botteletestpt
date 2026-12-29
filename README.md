@@ -1,6 +1,6 @@
 # Check ShowBot
 
-Check ShowBot là bot quản lý nhóm Telegram viết bằng Python 3.11+. Bot lưu dữ liệu trong MongoDB Atlas, không dùng SQLite/PostgreSQL và không gửi tin chào mừng tự động.
+Check ShowBot là bot quản lý nhóm Telegram viết bằng Python 3.11+. Bot lưu dữ liệu trong MongoDB Atlas, không dùng SQLite/PostgreSQL. Bot chỉ gửi lời chào khi chủ bot đặt bằng `/loichao`.
 
 ## Tính năng
 
@@ -16,6 +16,10 @@ Check ShowBot là bot quản lý nhóm Telegram viết bằng Python 3.11+. Bot 
 - Khi kick/ban được xác nhận, bot lưu lịch sử tối thiểu rồi xóa hồ sơ xác minh và cảnh cáo của nhóm; whitelist và tùy chọn nhắc riêng được giữ. Thao tác admin trực tiếp trong Telegram cũng được ghi nhận.
 - Cấu hình xác minh riêng theo nhóm, whitelist, nhật ký và thống kê từ MongoDB.
 - Chống spam lệnh, lọc từ cấm, chống raid và báo cáo thành viên theo cấu hình từng nhóm.
+- Tu tiên trong nhóm: chat được +1 linh thạch, `/diem_danh` nhận +50 linh thạch mỗi ngày, có cảnh giới và bảng xếp hạng; linh thạch âm trong dữ liệu cũ được kẹp về 0.
+- Khóa chat ban đêm theo giờ Việt Nam bằng `/khoadem`, lời chào riêng từng nhóm bằng `/loichao`, và kênh nhật ký mute/kick/ban bằng `/kenh_nhatky`.
+- Duyệt tay hoặc gia hạn xác minh cho thành viên bằng `/duyet_xacminh` và `/giahan_xacminh`.
+- Mã hóa AES-256-GCM cho các trường cá nhân trong MongoDB bằng `DATA_ENCRYPTION_KEY`; có script migrate dữ liệu cũ và index `username_hash` để tìm theo username.
 
 ## Yêu cầu và phiên bản
 

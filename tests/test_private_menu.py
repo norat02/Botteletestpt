@@ -55,3 +55,14 @@ async def test_pressing_menu_button_runs_the_linked_action():
     parts = [p["text"] for p in h.telegram.sent("sendMessage")]
     assert all(len(part) <= admin.TELEGRAM_MESSAGE_LIMIT for part in parts)
     assert "\n".join(parts) == admin.HELP_TEXT
+
+
+@pytest.mark.asyncio
+async def test_group_only_menu_buttons_reply_in_private_chat():
+    h = await make_harness()
+    owner = {"id": OWNER_ID, "is_bot": False, "first_name": "Owner"}
+    chat = {"id": OWNER_ID, "type": "private"}
+
+    for label in ("💎 Tu tiên", "🌙 Khóa đêm", "👋 Lời chào", "🧾 Nhật ký"):
+        await h.send(text=label, chat=chat, **{"from": owner})
+        assert "chỉ dùng trong nhóm" in h.telegram.sent("sendMessage")[-1]["text"]

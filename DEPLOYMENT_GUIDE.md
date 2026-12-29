@@ -1,6 +1,6 @@
 # Hướng dẫn cấu hình và triển khai Check ShowBot
 
-Tài liệu này áp dụng cho bản có `/sendto` chọn nhiều nhóm và `/schedule_sendto` hẹn giờ gửi.
+Tài liệu này áp dụng cho bản có `/sendto`, `/schedule_sendto`, xác minh thành viên, tu tiên, khóa đêm, lời chào, kênh nhật ký và mã hóa dữ liệu trong MongoDB.
 
 ## 1. Chuẩn bị
 
@@ -43,7 +43,9 @@ LOG_LEVEL=INFO
 
 `OWNER_ID` là Telegram user ID dạng số của chủ bot. Nếu để trống, các lệnh quản trị và `/sendto` bị từ chối.
 
-`DATA_ENCRYPTION_KEY` là 32 byte mã base64, dùng để mã hóa dữ liệu cá nhân trong MongoDB. Thiếu hoặc sai thì bot dừng ngay. Với dữ liệu cũ, backup database rồi chạy `python scripts/migrate_field_encryption.py --dry-run`, sau đó chạy lại với `--yes`.
+`DATA_ENCRYPTION_KEY` là 32 byte mã base64, dùng để mã hóa dữ liệu cá nhân trong MongoDB. Thiếu hoặc sai thì bot dừng ngay. Tạo khóa bằng lệnh in trong `.env.example`; giữ khóa riêng và không đổi tùy tiện vì dữ liệu đã mã hóa chỉ đọc được bằng đúng khóa đó.
+
+Với dữ liệu cũ chưa mã hóa, backup database trước rồi chạy `python scripts/migrate_field_encryption.py --dry-run` để xem trước. Lệnh này không ghi gì. Sau đó chạy `python scripts/migrate_field_encryption.py --yes` để mã hóa thật. Script tự tạo index trước khi migrate, nên index `username_hash` có ngay cả khi bot chưa khởi động. Chạy lại script an toàn vì bản ghi đã mã hóa được bỏ qua.
 
 Có thể dùng polling bằng cách để `WEBHOOK_URL` trống. Chỉ dùng webhook khi đã có HTTPS public ổn định, secret dài 32–256 ký tự chỉ gồm chữ, số, `_` hoặc `-`, và `PORT` được ánh xạ đúng.
 
