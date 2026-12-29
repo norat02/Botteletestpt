@@ -85,8 +85,6 @@ async def test_new_member_gets_verification_prompt_and_photo_verifies(caplog):
 
 
 # ---------------------------------------------------------------- các tình huống thực tế
-from telegram.error import BadRequest  # noqa: E402
-
 
 def prompts(harness):
     return [p for p in harness.telegram.sent("sendMessage") if "YÊU CẦU XÁC MINH" in p["text"]]
