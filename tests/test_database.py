@@ -224,6 +224,32 @@ async def test_new_verification_episode_resets_old_private_reminder_state():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("old_phase", ["ban_started", "unban_pending"])
+async def test_new_verification_episode_clears_old_kick_state(old_phase):
+    existing = {
+        "user_id": 9, "group_id": -100, "verification_status": "verified",
+        "kick_status": "completed", "kick_phase": old_phase, "attempts": 3,
+        "verification_message_id": 501,
+        "retry_at": datetime.now(timezone.utc), "processed_at": datetime.now(timezone.utc),
+    }
+    database = FakeDatabase()
+    collection = database.collections["verification"] = FakeCollection(existing=existing)
+    service = DatabaseService(database)
+
+    _, created = await service.add_member_for_verification(
+        user=SimpleNamespace(id=9, username=None, first_name="Test"),
+        chat=SimpleNamespace(id=-100, title="group"), owner_id=None, hours=24,
+        join_message_id=78,
+    )
+
+    assert created
+    update = collection.last_update
+    assert {"kick_phase", "processed_at", "retry_at", "verification_message_id"} <= set(update["$unset"])
+    assert update["$set"]["kick_status"] == "pending"
+    assert update["$set"]["attempts"] == 0
+
+
+@pytest.mark.asyncio
 async def test_due_verification_reminder_claim_is_deadline_scoped_and_leased():
     database = FakeDatabase()
     collection = database.collections["verification"] = FakeCollection()

@@ -12,6 +12,14 @@ from utils.helpers import utc_now
 
 USERNAME_COLLATION = {"locale": "en", "strength": 2}
 
+# Trạng thái của lượt xác minh cũ phải xóa hẳn khi thành viên tham gia lại.
+_EPISODE_RESET_UNSET = (
+    "kick_phase", "processed_at", "retry_at", "lease_until", "claimed_by", "last_error",
+    "reminder_status", "reminder_claimed_by", "reminder_lease_until", "reminder_error",
+    "reminder_10m_status", "verification_message_id",
+)
+_SCREEN_FIELDS = ("raid_id", "security_restricted", "suspicion")
+
 
 class DatabaseService:
     """Group-scoped MongoDB operations used by handlers and the scheduler."""
@@ -451,6 +459,9 @@ class DatabaseService:
                 return refreshed or existing, True
             # A new actual join after a terminal episode starts a fresh verification window.
             if existing.get("verification_status") == "verified" or existing.get("kick_status") in {"completed", "exempt", "skipped_left", "protected_admin"}:
+                extra_values = extra or {}
+                unset = {key: "" for key in _EPISODE_RESET_UNSET}
+                unset.update({key: "" for key in _SCREEN_FIELDS if key not in extra_values})
                 await self.verification.update_one(
                     {"user_id": int(user.id), "group_id": int(chat.id)},
                     {"$set": {"username": getattr(user, "username", None), "joined_at": joined_at,
@@ -460,15 +471,9 @@ class DatabaseService:
                               "verification_status": "pending",
                               "verification_type": None, "verified_at": None, "kick_status": "pending",
                               "verification_prompt_status": "pending",
-                              "processed_at": None, "retry_at": None, "attempts": 0,
-                              "reminder_attempts": 0,
-                              "updated_at": now, **(extra or {})},
-                     "$unset": {**{key: "" for key in ("raid_id", "security_restricted", "suspicion")
-                                   if key not in (extra or {})},
-                                "lease_until": "", "claimed_by": "", "last_error": "",
-                                  "reminder_status": "", "reminder_claimed_by": "",
-                                  "reminder_lease_until": "", "reminder_error": "",
-                                  "reminder_10m_status": ""}},
+                              "attempts": 0, "reminder_attempts": 0,
+                              "updated_at": now, **extra_values},
+                     "$unset": unset},
                 )
                 refreshed = await self.verification.find_one({"user_id": int(user.id), "group_id": int(chat.id)})
                 return refreshed or {}, True
