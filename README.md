@@ -15,7 +15,7 @@ Check ShowBot là bot quản lý nhóm Telegram viết bằng Python 3.11+. Bot 
 - Lệnh ban, unban, kick, mute, unmute, warn, unwarn và userinfo. Cảnh cáo mặc định đạt 3 lần sẽ kick.
 - Khi kick/ban được xác nhận, bot lưu lịch sử tối thiểu rồi xóa hồ sơ xác minh và cảnh cáo của nhóm; whitelist và tùy chọn nhắc riêng được giữ. Thao tác admin trực tiếp trong Telegram cũng được ghi nhận.
 - Cấu hình xác minh riêng theo nhóm, whitelist, nhật ký và thống kê từ MongoDB.
-- Không có chức năng chống spam hoặc lọc nội dung.
+- Chống spam lệnh, lọc từ cấm, chống raid và báo cáo thành viên theo cấu hình từng nhóm.
 
 ## Yêu cầu và phiên bản
 
@@ -93,7 +93,7 @@ Khi `WEBHOOK_URL` được đặt, bot chạy HTTP listener trong cùng tiến t
 | `/verification` | Menu xác minh trong nhóm; mục cá nhân cho mọi người, mục quản trị cho `OWNER_ID` |
 | `/status`, `/info` | Trạng thái bot và cấu hình nhóm; chỉ `OWNER_ID` |
 | `/sendto`, `/cancel_sendto` | Chỉ chủ bot dùng trong chat riêng để chọn một, nhiều hoặc tất cả nhóm rồi gửi nhiều tin văn bản, ảnh, video hoặc tài liệu; phiên hết hạn sau 15 phút không hoạt động |
-| `/schedule_sendto`, `/cancel_scheduled_sendto` | Hẹn nội dung tiếp theo gửi tới các nhóm đang chọn theo thời gian UTC; hủy bản nháp trước khi gửi nội dung |
+| `/schedule_sendto`, `/cancel_scheduled_sendto` | Hẹn nội dung tiếp theo gửi tới các nhóm đang chọn theo giờ Việt Nam (thêm hậu tố `UTC` nếu muốn nhập theo giờ UTC); hủy bản nháp trước khi gửi nội dung |
 | `/ban`, `/unban`, `/kick` | Ban, gỡ ban, hoặc kick; chỉ `OWNER_ID` hoặc moderator được gán trong đúng nhóm |
 | `/mute [phút]`, `/unmute` | Hạn chế hoặc khôi phục quyền gửi; chỉ `OWNER_ID` hoặc moderator được gán trong đúng nhóm |
 | `/warn`, `/unwarn` | Thêm hoặc gỡ cảnh cáo; chỉ `OWNER_ID` hoặc moderator được gán trong đúng nhóm; đủ ngưỡng có thể kick |
@@ -146,10 +146,10 @@ Nếu mất kết nối khi sao chép ngay, kết quả có thể chưa rõ. Bot
 Sau khi dùng `/sendto` và xác nhận một hoặc nhiều nhóm, dùng cú pháp sau trong chat riêng với bot:
 
 ```text
-/schedule_sendto 2026-12-20 15:30 UTC
+/schedule_sendto 2026-12-20 15:30
 ```
 
-Sau đó gửi **một văn bản, ảnh, video, tài liệu hoặc album**. Nội dung được lưu bằng `chat_id` và `message_id`, không tải tệp vào MongoDB; scheduler sẽ gửi tới các nhóm đã chọn tại thời điểm UTC. Lịch vẫn tồn tại sau khi bot restart. Dùng `/cancel_scheduled_sendto` để hủy bản nháp trước khi gửi nội dung. Nếu lỗi mạng xảy ra khi lịch đang chạy, lịch chuyển sang `uncertain` và không tự gửi lại để tránh trùng; cần kiểm tra các nhóm rồi xử lý thủ công.
+Giờ nhập theo giờ Việt Nam (UTC+7). Nếu muốn nhập theo giờ UTC, thêm hậu tố `UTC`, ví dụ `/schedule_sendto 2026-12-20 15:30 UTC`. Có thể thêm `daily` hoặc `weekly` để gửi lặp hàng ngày hoặc hàng tuần. Sau đó gửi **một văn bản, ảnh, video, tài liệu hoặc album**. Nội dung được lưu bằng `chat_id` và `message_id`, không tải tệp vào MongoDB; scheduler sẽ gửi tới các nhóm đã chọn tại thời điểm đã hẹn. Lịch vẫn tồn tại sau khi bot restart. Dùng `/cancel_scheduled_sendto` để hủy bản nháp trước khi gửi nội dung. Nếu lỗi mạng xảy ra khi lịch đang chạy, lịch chuyển sang `uncertain` và không tự gửi lại để tránh trùng; cần kiểm tra các nhóm rồi xử lý thủ công.
 
 ### Triển khai bản cập nhật lên server
 
@@ -167,7 +167,7 @@ python3 -m compileall -q .
 
 4. Sao chép `.env.example` thành `.env`, điền `BOT_TOKEN`, `MONGODB_URI`, `MONGODB_DATABASE`, `OWNER_ID`, rồi để `WEBHOOK_URL` trống nếu server chưa có HTTPS public ổn định. Với webhook, bắt buộc dùng HTTPS public, `WEBHOOK_SECRET` ngẫu nhiên 32–256 ký tự và `PORT` đúng port được cấp.
 5. Khởi động bằng `python3 bot.py`, kiểm tra log kết nối MongoDB/Telegram và gọi `/healthz` nếu bật webhook. Khi khởi động, bot tự tạo index `send_schedules`; không cần tạo collection thủ công.
-6. Kiểm thử trên một nhóm riêng: chọn nhóm bằng `/sendto`, gửi ngay một tin, sau đó đặt lịch cách hiện tại vài phút bằng UTC. Xác nhận tin được gửi và record lịch chuyển sang `sent` trong MongoDB. Không kiểm thử bằng nội dung nhạy cảm.
+6. Kiểm thử trên một nhóm riêng: chọn nhóm bằng `/sendto`, gửi ngay một tin, sau đó đặt lịch cách hiện tại vài phút theo giờ Việt Nam. Xác nhận tin được gửi và record lịch chuyển sang `sent` trong MongoDB. Không kiểm thử bằng nội dung nhạy cảm.
 7. Cấu hình process manager để tự khởi động lại, ví dụ systemd:
 
 ```ini
